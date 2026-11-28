@@ -98,6 +98,7 @@ import type {
   BriggFilterPreset,
   BriggMode,
   ChartTimeframe,
+  DiscoveryViewFilter,
   Horizon,
   HumanOverrideRecord,
   LiveMarketTick,
@@ -143,6 +144,7 @@ export default function App() {
 
   const [preset, setPreset] = useState<BriggFilterPreset['id']>('GENERAL');
   const [sortBy, setSortBy] = useState('opportunity');
+  const [discoveryView, setDiscoveryView] = useState<DiscoveryViewFilter>('PRIMARY');
   const [scannerTokens, setScannerTokens] = useState<ScannerTokenSummary[]>([]);
   const [removedTokens, setRemovedTokens] = useState<RemovedScannerTokenNotice[]>([]);
   const [scannerLoading, setScannerLoading] = useState(true);
@@ -461,6 +463,7 @@ export default function App() {
           horizon,
           preset,
           sortBy,
+          discoveryView,
           discoveredLimit: String(scannerConfig.discoveredPoolLimit),
           qualityLimit: String(scannerConfig.qualityCandidatesLimit),
           topLimit: String(scannerConfig.topOpportunitiesLimit),
@@ -517,7 +520,7 @@ export default function App() {
         }
       }
     },
-    [mode, horizon, preset, sortBy, autoRefreshSec, scannerConfig]
+    [mode, horizon, preset, sortBy, discoveryView, autoRefreshSec, scannerConfig]
   );
 
   const loadSocialFeed = useCallback(async (targetAddress = selectedAddress) => {
@@ -859,6 +862,8 @@ export default function App() {
                 onPresetChange={setPreset}
                 sortBy={sortBy}
                 onSortChange={setSortBy}
+                discoveryView={discoveryView}
+                onDiscoveryViewChange={setDiscoveryView}
                 loading={scannerLoading}
                 onRefresh={() => loadScanner(undefined, true)}
                 autoRefreshSec={autoRefreshSec}

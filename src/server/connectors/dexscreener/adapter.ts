@@ -641,7 +641,7 @@ export async function fetchDexScreenerScannerUniverse(
   }
 
   const boostMap = new Map<string, number>();
-  const [latestProfilesRes, latestBoostRes, topBoostRes, pumpSearchRes, solSearchRes] = await Promise.allSettled([
+  const [latestProfilesRes, latestBoostRes, topBoostRes, pumpSearchRes, solSearchRes, memeSearchRes, raySearchRes] = await Promise.allSettled([
     fetchJsonWithRetry<DexScreenerBoostItem[]>(
       'dexscreener',
       `${SERVER_CONFIG.providers.dexscreener.baseUrl}/token-profiles/latest/v1`
@@ -656,6 +656,8 @@ export async function fetchDexScreenerScannerUniverse(
     ),
     searchDexScreenerTokens('pump'),
     searchDexScreenerTokens('SOL'),
+    searchDexScreenerTokens('meme'),
+    searchDexScreenerTokens('raydium'),
   ]);
 
   const candidateAddresses = new Set<string>();
@@ -687,7 +689,7 @@ export async function fetchDexScreenerScannerUniverse(
       }
     }
   }
-  for (const searchRes of [pumpSearchRes, solSearchRes]) {
+  for (const searchRes of [pumpSearchRes, solSearchRes, memeSearchRes, raySearchRes]) {
     if (searchRes.status === 'fulfilled' && Array.isArray(searchRes.value)) {
       for (const tok of searchRes.value) {
         if (!searchDiscovered.has(tok.address)) {

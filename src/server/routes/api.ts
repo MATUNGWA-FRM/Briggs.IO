@@ -5,6 +5,7 @@ import type {
   BriggFilterPreset,
   BriggMode,
   ChartTimeframe,
+  DiscoveryViewFilter,
   Horizon,
   LiveMarketTick,
   ScannerFunnelStats,
@@ -13,6 +14,7 @@ import type {
 } from '../../shared/types.ts';
 import { buildChartIntelligence, tfToSeconds } from '../analytics/chartAnalytics.ts';
 import { estimateSlippageAndExecution, runAutomatedChecklist } from '../analytics/checklist.ts';
+import { rerankWithDiversity } from '../analytics/discoveryEngine.ts';
 import { buildTokenForensics } from '../analytics/forensics.ts';
 import { analyzeHoldersAndWallets } from '../analytics/holders.ts';
 import { analyzeLiquidity } from '../analytics/liquidity.ts';
@@ -140,7 +142,8 @@ export async function buildFullTokenAnalysis(
   horizon: Horizon,
   timeframe: ChartTimeframe,
   positionSizeUsd: number,
-  universeCache?: NormalizedMarketPayload[]
+  universeCache?: NormalizedMarketPayload[],
+  presetMinLiquidityUsd?: number
 ): Promise<TokenFullAnalysis> {
   const procStart = Date.now();
   ensureInitialMlData();
@@ -201,6 +204,7 @@ export async function buildFullTokenAnalysis(
     conflicts: agg.conflicts,
     freshnessSeconds: agg.avgFreshnessSeconds,
     weights,
+    presetMinLiquidityUsd,
   });
 
   const processingDelayMs = Date.now() - procStart;
@@ -262,6 +266,7 @@ export function createApiRouter(): Router {
       horizon,
       preset,
       sortBy,
+      discoveryView = 'PRIMARY',
       q,
       minLiquidity,
       maxRisk,
@@ -302,7 +307,7 @@ export function createApiRouter(): Router {
         dedupedValid.push(item);
       }
 
-      // 3. FILTER & FAST PRE-SCORE across valid pool
+      // 3. STAGE A SCREENING & DUMP-PENALIZED PRE-SCORE across valid pool
       const minLiqGate = Math.max(1_000, minLiquidity ?? Math.min(presetObj.min_liquidity_usd, 8_000));
       const passedFilterPool = dedupedValid.filter((t) => t.liquidity_usd >= minLiqGate);
       const effectivePool = passedFilterPool.length >= 6 ? passedFilterPool : dedupedValid;
@@ -312,18 +317,44 @@ export function createApiRouter(): Router {
           const total1h = Math.max(1, t.buys_1h + t.sells_1h);
           const buyRatio = t.buys_1h / total1h;
           const liqToMc = t.market_cap_usd > 0 ? t.liquidity_usd / t.market_cap_usd : 0.05;
-          const momScore = Math.max(0, Math.min(40, 18 + t.price_change_1h * 0.6 + t.price_change_5m * 1.1));
-          const flowScore = buyRatio * 35;
-          const depthScore = Math.min(25, Math.log10(Math.max(1000, t.liquidity_usd)) * 3.8 + Math.min(8, liqToMc * 40));
+          const volToLiq = t.liquidity_usd > 0 ? t.volume_24h_usd / t.liquidity_usd : 0;
+
+          // Reward balanced sustainable growth, penalize extreme unsustainable parabolic spikes or crashes
+          const controlledMom =
+            t.price_change_1h >= -4 && t.price_change_1h <= 35
+              ? 20 + t.price_change_1h * 0.45 + Math.max(-4, Math.min(6, t.price_change_5m)) * 0.8
+              : t.price_change_1h > 35
+              ? 28 - Math.min(12, (t.price_change_1h - 35) * 0.15)
+              : Math.max(0, 14 + t.price_change_1h * 0.8);
+          const flowScore = buyRatio * 34;
+          const depthScore = Math.min(26, Math.log10(Math.max(1000, t.liquidity_usd)) * 3.9 + Math.min(8, liqToMc * 40));
+          const volQualityBonus =
+            t.volume_24h_usd >= 15_000 && volToLiq <= 16 ? 8 : volToLiq > 22 ? -6 : 0;
+
+          // Stage A pre-filter dump penalty (prevents active dump coins from crowding quality slots)
+          let dumpPrePenalty = 0;
+          if (t.price_change_1h <= -10) dumpPrePenalty += 22;
+          else if (t.price_change_1h <= -5 && buyRatio < 0.44) dumpPrePenalty += 10;
+          if (t.price_change_5m <= -4.5) dumpPrePenalty += 12;
+          if (buyRatio < 0.41) dumpPrePenalty += 18;
+          if (total1h < 18 || t.volume_24h_usd < 8_000) dumpPrePenalty += 14;
+
           const cohortBonus =
             mode === 'SHITCOIN'
               ? (Date.now() - t.pair_created_at_ms) / 60_000 <= 4_320
-                ? 8
+                ? 9
                 : 0
               : (Date.now() - t.pair_created_at_ms) / 60_000 >= 43_200
-              ? 8
+              ? 9
               : 0;
-          return { item: t, preScore: momScore + flowScore + depthScore + cohortBonus };
+
+          // When explicitly inspecting HIGH_RISK_DUMP audit tab, surface severe dump/risk candidates first
+          const preScore =
+            discoveryView === 'HIGH_RISK_DUMP'
+              ? dumpPrePenalty * 1.6 + cohortBonus + depthScore * 0.4
+              : controlledMom + flowScore + depthScore + volQualityBonus + cohortBonus - dumpPrePenalty;
+
+          return { item: t, preScore };
         })
         .sort((a, b) => b.preScore - a.preScore);
 
@@ -332,8 +363,17 @@ export function createApiRouter(): Router {
       const summaries: ScannerTokenSummary[] = (
         await Promise.allSettled(
           qualityPool.map(async ({ item }): Promise<ScannerTokenSummary> => {
-            const full = await buildFullTokenAnalysis(item.address, mode, horizon, '15M', 1500, universe);
+            const full = await buildFullTokenAnalysis(
+              item.address,
+              mode,
+              horizon,
+              '15M',
+              1500,
+              universe,
+              presetObj.id !== 'GENERAL' ? presetObj.min_liquidity_usd : minLiquidity
+            );
             const liveSig = full.score_panel.live_signal;
+            const disc = full.score_panel.discovery;
             return {
               address: full.forensics.address,
               symbol: full.forensics.symbol,
@@ -360,16 +400,23 @@ export function createApiRouter(): Router {
               execution_quality: full.score_panel.execution_quality,
               action_state: full.score_panel.action_state,
               classification: full.score_panel.classification,
+              discovery_state: disc?.discovery_state,
+              dump_penalty: disc?.dump_penalty,
+              structural_weakness_score: disc?.structural_weakness_score,
+              pullback_classification: disc?.pullback_classification,
+              rank_breakdown: disc?.rank_breakdown,
+              diversity_bucket: disc?.diversity_bucket,
+              quality_gate_passed: disc?.quality_gate_passed,
               pre_dump_level: liveSig?.pre_dump.level ?? 'NORMAL',
               pre_dump_risk_pct: liveSig?.pre_dump.risk_pct ?? 0,
               live_signal: liveSig?.signal,
               decision_status: liveSig?.decision_flow.decision_status,
               ranking_explanation:
-                liveSig?.decision_flow.blocked_or_changed_reason
+                disc?.summary_reason ||
+                (liveSig?.decision_flow.blocked_or_changed_reason
                   ? liveSig.decision_flow.blocked_or_changed_reason
-                  : full.score_panel.no_trade.triggered
-                  ? full.score_panel.no_trade.headline
-                  : full.score_panel.explainability.why_opportunity_exists[0]?.text || 'Balanced multi-factor flow',
+                  : full.score_panel.explainability.why_opportunity_exists[0]?.text ||
+                    'Balanced multi-factor flow'),
               has_source_conflict: full.conflicts.length > 0,
               data_status: full.forensics.data_status,
               freshness_seconds: full.freshness.updated_seconds_ago,
@@ -411,6 +458,9 @@ export function createApiRouter(): Router {
       let finalTokens: ScannerTokenSummary[] = [];
       let removedTokens: ReturnType<typeof reconcileScannerSlots>['removed'] = [];
       let enteredCount = 0;
+      let primaryOpportunityCount = 0;
+      let excludedOrDumpCount = 0;
+      let diversityBucketsCount = 0;
 
       if (q && q.trim().length > 1) {
         const ql = q.trim().toLowerCase();
@@ -423,33 +473,55 @@ export function createApiRouter(): Router {
         finalTokens = (searchMatches.length > 0 ? searchMatches : summaries).sort(sortFn).slice(0, topLimit);
       } else {
         const sortedCandidates = [...summaries].sort(sortFn);
-        const reconciled = reconcileScannerSlots({
-          candidates: sortedCandidates,
-          preset: presetObj,
-          mode,
-          slotCapacity: topLimit,
-          minLiquidityOverride: minLiquidity,
-          maxRiskOverride: maxRisk,
-          minOpportunityOverride: minOpportunity,
-          hideNewPairs: effHideNew,
-          migratedOnly: effMigrated,
-          previousActiveAddresses: previousScannerAddressesByMode.get(mode),
+        const cohortCandidates = sortedCandidates.filter((t) => t.classification.classified_mode === mode);
+        const effectiveModePool = cohortCandidates.length > 0 ? cohortCandidates : sortedCandidates;
+
+        const diversityRanked = rerankWithDiversity({
+          candidates: effectiveModePool,
+          topLimit: Math.max(topLimit, qualityLimit),
+          discoveryView: discoveryView as DiscoveryViewFilter,
+          sortBy,
         });
+        primaryOpportunityCount = diversityRanked.primaryCount;
+        excludedOrDumpCount = diversityRanked.excludedOrDumpCount;
 
-        removedTokens = reconciled.removed;
-        enteredCount = reconciled.entered.length;
-
-        if (reconciled.active.length > 0) {
-          finalTokens = reconciled.active;
+        if (discoveryView === 'HIGH_RISK_DUMP') {
+          finalTokens = diversityRanked.selected.slice(0, topLimit);
         } else {
-          const modeCohort = sortedCandidates.filter((t) => t.classification.classified_mode === mode);
-          finalTokens = (modeCohort.length > 0 ? modeCohort : sortedCandidates).slice(0, topLimit);
+          const reconciled = reconcileScannerSlots({
+            candidates: diversityRanked.selected.length > 0 ? diversityRanked.selected : effectiveModePool,
+            preset: presetObj,
+            mode,
+            slotCapacity: topLimit,
+            minLiquidityOverride: minLiquidity,
+            maxRiskOverride: maxRisk,
+            minOpportunityOverride: minOpportunity,
+            hideNewPairs: effHideNew,
+            migratedOnly: effMigrated,
+            previousActiveAddresses: previousScannerAddressesByMode.get(mode),
+          });
+
+          removedTokens = reconciled.removed;
+          enteredCount = reconciled.entered.length;
+
+          if (reconciled.active.length > 0) {
+            finalTokens = reconciled.active;
+          } else {
+            const safeFallback = effectiveModePool.filter(
+              (t) =>
+                t.discovery_state !== 'DUMP / STRUCTURAL WEAKNESS' &&
+                t.discovery_state !== 'SCAM / SAFETY CONCERN'
+            );
+            finalTokens = (safeFallback.length > 0 ? safeFallback : effectiveModePool).slice(0, topLimit);
+          }
+
+          previousScannerAddressesByMode.set(
+            mode,
+            new Set(finalTokens.map((t) => t.address))
+          );
         }
 
-        previousScannerAddressesByMode.set(
-          mode,
-          new Set(finalTokens.map((t) => t.address))
-        );
+        diversityBucketsCount = new Set(finalTokens.map((t) => t.diversity_bucket || 'DEFAULT')).size;
       }
 
       const funnel: ScannerFunnelStats = {
@@ -458,6 +530,9 @@ export function createApiRouter(): Router {
         passed_filters_count: passedFilterPool.length,
         quality_candidates_count: summaries.length,
         top_displayed_count: finalTokens.length,
+        primary_opportunity_count: primaryOpportunityCount,
+        excluded_or_dump_count: excludedOrDumpCount,
+        diversity_buckets_count: diversityBucketsCount,
         sources_used: ['DexScreener', 'GMGN', 'MevX', 'Padre'],
         last_scan_ms: Date.now(),
       };

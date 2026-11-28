@@ -90,12 +90,51 @@ export interface LiveSignalState {
   target_context: string;
 }
 
+export type DiscoveryState =
+  | 'TOP OPPORTUNITY'
+  | 'OPPORTUNITY'
+  | 'WATCH'
+  | 'HIGH RISK'
+  | 'DUMP / STRUCTURAL WEAKNESS'
+  | 'SCAM / SAFETY CONCERN'
+  | 'EXCLUDED';
+
+export type DiscoveryViewFilter = 'PRIMARY' | 'WATCH' | 'HIGH_RISK_DUMP';
+
+export type PullbackClassification = 'NONE' | 'HEALTHY_PULLBACK' | 'STRUCTURAL_DUMP';
+
+export interface DiscoveryRankContribution {
+  label: string;
+  delta: number;
+  detail: string;
+}
+
+export interface DiscoveryEvaluation {
+  discovery_state: DiscoveryState;
+  base_opportunity_score: number;
+  dump_penalty: number;
+  manipulation_penalty: number;
+  liquidity_risk_penalty: number;
+  scam_safety_penalty: number;
+  final_opportunity_score: number;
+  structural_weakness_score: number;
+  pullback_classification: PullbackClassification;
+  quality_gate_passed: boolean;
+  quality_gate_failures: string[];
+  rank_breakdown: DiscoveryRankContribution[];
+  diversity_bucket: string;
+  summary_reason: string;
+}
+
 export interface ScannerFunnelStats {
   discovered_count: number;
   valid_count: number;
   passed_filters_count: number;
   quality_candidates_count: number;
   top_displayed_count: number;
+  primary_opportunity_count?: number;
+  excluded_or_dump_count?: number;
+  diversity_buckets_count?: number;
   sources_used: string[];
   last_scan_ms: number;
 }
@@ -670,6 +709,7 @@ export interface BriggScorePanelData {
   market_regime: MarketRegimeType;
   action_state: ActionState;
   classification: TokenClassClassification;
+  discovery?: DiscoveryEvaluation;
   live_signal: LiveSignalState;
   no_trade: NoTradeEvaluation;
   model_outputs: {
@@ -850,6 +890,13 @@ export interface ScannerTokenSummary {
   execution_quality: number;
   action_state: ActionState;
   classification: TokenClassClassification;
+  discovery_state?: DiscoveryState;
+  dump_penalty?: number;
+  structural_weakness_score?: number;
+  pullback_classification?: PullbackClassification;
+  rank_breakdown?: DiscoveryRankContribution[];
+  diversity_bucket?: string;
+  quality_gate_passed?: boolean;
   pre_dump_level?: PreDumpRiskLevel;
   pre_dump_risk_pct?: number;
   live_signal?: LiveSignalType;

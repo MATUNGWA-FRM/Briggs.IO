@@ -17,10 +17,13 @@ import {
   rollbackToModelVersion,
   runDailyLearningCycle,
 } from '../server/ml/learningPipeline.ts';
+import { evaluateTokenDiscovery, rerankWithDiversity } from '../server/analytics/discoveryEngine.ts';
 import { buildChartIntelligence, tfToSeconds } from '../server/analytics/chartAnalytics.ts';
 import { analyzeHoldersAndWallets } from '../server/analytics/holders.ts';
 import { buildBubbleMapPayload } from '../server/graph/bubbleMapBuilder.ts';
 import { ensureInitialMlData } from '../server/ml/seedHistory.ts';
+import { DEFAULT_PRODUCTION_WEIGHTS, trainCandidateWeights } from '../server/ml/models.ts';
+import { buildFullTokenAnalysis } from '../server/routes/api.ts';
 import {
   isValidSolanaAddress,
   sanitizeTextInput,
@@ -1372,6 +1375,301 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     );
     expect(hasShitcoin).toBe(true);
     expect(hasMemecoin).toBe(true);
+  });
+
+  it('Stage A discovery filters structural dump tokens while preserving healthy pullbacks and enforcing safety gates', async () => {
+    // Baseline real/fallback analysis for structural shape
+    const baseAnalysis = await buildFullTokenAnalysis(
+      '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+      'SHITCOIN',
+      '15M',
+      '15M',
+      1500
+    );
+
+    // 1. Severe Structural Dump case (must receive STRUCTURAL_DUMP + heavy dump_penalty + DUMP / STRUCTURAL WEAKNESS)
+    const dumpDisc = evaluateTokenDiscovery({
+      mode: 'SHITCOIN',
+      forensics: {
+        ...baseAnalysis.forensics,
+        symbol: 'RUGWATCH',
+        price_change_5m: -8.6,
+        price_change_1h: -26.4,
+        contract_attributes: {
+          ...baseAnalysis.forensics.contract_attributes,
+          mint_authority_revoked: true,
+          freeze_authority_revoked: true,
+          sell_restriction_detected: false,
+          transfer_fee_bps: 0,
+        },
+      },
+      liquidity: {
+        ...baseAnalysis.liquidity,
+        current_liquidity_usd: 18_500,
+        liquidity_growth_1h_pct: -24,
+        liquidity_change_during_dumps_pct: -22,
+        lp_status: 'LOCKED',
+        liquidity_risk_score: 54,
+        execution_quality_score: 48,
+      },
+      volume: {
+        ...baseAnalysis.volume,
+        reported_volume_24h_usd: 780_000,
+        volume_acceleration_pct: 48,
+        volume_quality_score: 36,
+        volume_to_liquidity_ratio: 14,
+        price_volume_relationship: 'Price DOWN + Volume UP (Selling Pressure)',
+        windows: baseAnalysis.volume.windows.map((w) => ({
+          ...w,
+          buy_count: 45,
+          sell_count: 195,
+        })),
+      },
+      holders: {
+        ...baseAnalysis.holders,
+        insider_analysis: { ...baseAnalysis.holders.insider_analysis, exposure_score: 68 },
+      },
+      chart: {
+        ...baseAnalysis.chart,
+        support_levels: [baseAnalysis.forensics.price_usd * 1.05],
+      },
+      risk: { ...baseAnalysis.risk, overall_risk: 72 },
+      slippage: { ...baseAnalysis.slippage, price_impact_pct: 3.8 },
+      social: baseAnalysis.social,
+      baseOpportunityScore: 76,
+      confidencePct: 70,
+      preDump: {
+        risk_pct: 82,
+        level: 'CONFIRMED DUMP',
+        sequence_count: 4,
+        active_conditions: ['Sell dominance', 'LP contraction'],
+        disclaimer: '',
+      },
+      freshnessSeconds: 5,
+    });
+    expect(dumpDisc.pullback_classification).toBe('STRUCTURAL_DUMP');
+    expect(dumpDisc.dump_penalty).toBeGreaterThanOrEqual(18);
+    expect(dumpDisc.discovery_state).toBe('DUMP / STRUCTURAL WEAKNESS');
+    expect(dumpDisc.final_opportunity_score).toBeLessThan(dumpDisc.base_opportunity_score);
+
+    // 2. Healthy Pullback case (moderate dip on stable LP & constructive flow stays discoverable!)
+    const healthyPullback = evaluateTokenDiscovery({
+      mode: 'MEMECOIN',
+      forensics: {
+        ...baseAnalysis.forensics,
+        price_change_5m: -1.4,
+        price_change_1h: -3.8,
+        contract_attributes: {
+          mint_authority_revoked: true,
+          freeze_authority_revoked: true,
+          mutable_metadata: false,
+          sell_restriction_detected: false,
+          transfer_fee_bps: 0,
+          data_status: 'REAL',
+        },
+      },
+      liquidity: {
+        ...baseAnalysis.liquidity,
+        current_liquidity_usd: 420_000,
+        liquidity_growth_1h_pct: 1.5,
+        liquidity_change_during_dumps_pct: -4,
+        lp_status: 'BURNED',
+        liquidity_risk_score: 22,
+        execution_quality_score: 82,
+      },
+      volume: {
+        ...baseAnalysis.volume,
+        reported_volume_24h_usd: 1_200_000,
+        volume_quality_score: 76,
+        volume_to_liquidity_ratio: 2.8,
+        anomalies: {
+          ...baseAnalysis.volume.anomalies,
+          wash_trading_risk: 'LOW',
+          bot_activity_score: 18,
+          repeated_trade_sizes_pct: 12,
+        },
+        windows: baseAnalysis.volume.windows.map((w) => ({
+          ...w,
+          buy_count: 140,
+          sell_count: 135,
+        })),
+      },
+      holders: baseAnalysis.holders,
+      chart: {
+        ...baseAnalysis.chart,
+        support_levels: [baseAnalysis.forensics.price_usd * 0.92],
+      },
+      risk: { ...baseAnalysis.risk, overall_risk: 34 },
+      slippage: { ...baseAnalysis.slippage, price_impact_pct: 0.6 },
+      social: baseAnalysis.social,
+      baseOpportunityScore: 74,
+      confidencePct: 80,
+      preDump: { risk_pct: 18, level: 'NORMAL', sequence_count: 0, active_conditions: [], disclaimer: '' },
+      freshnessSeconds: 4,
+    });
+    expect(healthyPullback.pullback_classification).toBe('HEALTHY_PULLBACK');
+    expect(healthyPullback.dump_penalty).toBeLessThanOrEqual(6);
+    expect(['TOP OPPORTUNITY', 'OPPORTUNITY']).toContain(healthyPullback.discovery_state);
+    expect(healthyPullback.final_opportunity_score).toBeGreaterThan(dumpDisc.final_opportunity_score);
+    expect(healthyPullback.rank_breakdown.length).toBeGreaterThanOrEqual(5);
+
+    // 3. Scam / Safety Concern gate
+    const scamToken = evaluateTokenDiscovery({
+      mode: 'SHITCOIN',
+      forensics: {
+        ...baseAnalysis.forensics,
+        contract_attributes: {
+          mint_authority_revoked: false,
+          freeze_authority_revoked: false,
+          mutable_metadata: true,
+          sell_restriction_detected: true,
+          transfer_fee_bps: 500,
+          data_status: 'REAL',
+        },
+      },
+      liquidity: { ...baseAnalysis.liquidity, lp_status: 'UNLOCKED' },
+      volume: baseAnalysis.volume,
+      holders: baseAnalysis.holders,
+      chart: baseAnalysis.chart,
+      risk: { ...baseAnalysis.risk, overall_risk: 92 },
+      slippage: baseAnalysis.slippage,
+      social: baseAnalysis.social,
+      baseOpportunityScore: 80,
+      confidencePct: 70,
+      preDump: { risk_pct: 30, level: 'NORMAL', sequence_count: 0, active_conditions: [], disclaimer: '' },
+      freshnessSeconds: 5,
+    });
+    expect(scamToken.discovery_state).toBe('SCAM / SAFETY CONCERN');
+    expect(scamToken.scam_safety_penalty).toBeGreaterThanOrEqual(22);
+  });
+
+  it('rerankWithDiversity isolates primary opportunities from dump tokens and avoids single-bucket crowding', () => {
+    const mkTok = (overrides: Partial<ScannerTokenSummary>): ScannerTokenSummary => ({
+      address: `Addr${Math.random().toString(36).slice(2)}11111111111111111111111`,
+      symbol: 'TOK',
+      name: 'Token',
+      chain: 'solana',
+      age_minutes: 180,
+      price_usd: 0.01,
+      price_change_5m: 1.5,
+      price_change_1h: 8,
+      market_cap_usd: 200_000,
+      liquidity_usd: 35_000,
+      volume_24h_usd: 150_000,
+      holder_count: 420,
+      top_10_pct: 18,
+      sniper_pct: 8,
+      insider_exposure: 15,
+      bundle_pct: 6,
+      migration_status: 'MIGRATED',
+      social_momentum: 60,
+      holder_growth_1h_pct: 5,
+      opportunity_score: 75,
+      risk_score: 40,
+      confidence_pct: 74,
+      execution_quality: 78,
+      action_state: 'HIGH-RISK OPPORTUNITY',
+      classification: classifyTokenKind({
+        age_minutes: 180,
+        market_cap_usd: 200_000,
+        liquidity_usd: 35_000,
+        holder_count: 420,
+        sniper_pct: 8,
+        bundle_pct: 6,
+        migration_status: 'MIGRATED',
+        volume_24h_usd: 150_000,
+        active_mode: 'SHITCOIN',
+      }),
+      discovery_state: 'OPPORTUNITY',
+      diversity_bucket: 'MICRO <$500K · FRESH <6h · BREAKOUT',
+      ranking_explanation: 'test',
+      has_source_conflict: false,
+      data_status: 'REAL',
+      freshness_seconds: 5,
+      active_providers: ['dexscreener'],
+      ...overrides,
+    });
+
+    const candidates: ScannerTokenSummary[] = [
+      mkTok({ symbol: 'DUMP1', discovery_state: 'DUMP / STRUCTURAL WEAKNESS', opportunity_score: 88, live_signal: 'SELL' }),
+      mkTok({ symbol: 'SCAM1', discovery_state: 'SCAM / SAFETY CONCERN', opportunity_score: 85 }),
+      mkTok({ symbol: 'MIC1', discovery_state: 'TOP OPPORTUNITY', opportunity_score: 81, diversity_bucket: 'MICRO <$500K · FRESH <6h · BREAKOUT' }),
+      mkTok({ symbol: 'MIC2', discovery_state: 'OPPORTUNITY', opportunity_score: 80, diversity_bucket: 'MICRO <$500K · FRESH <6h · BREAKOUT' }),
+      mkTok({ symbol: 'MIC3', discovery_state: 'OPPORTUNITY', opportunity_score: 79, diversity_bucket: 'MICRO <$500K · FRESH <6h · BREAKOUT' }),
+      mkTok({ symbol: 'SML1', discovery_state: 'TOP OPPORTUNITY', opportunity_score: 78, diversity_bucket: 'SMALL $500K-$5M · EARLY 6h-3d · STEADY' }),
+      mkTok({ symbol: 'MID1', discovery_state: 'OPPORTUNITY', opportunity_score: 74, diversity_bucket: 'MID $5M-$50M · EARLY 6h-3d · PULLBACK' }),
+    ];
+
+    const primaryRes = rerankWithDiversity({
+      candidates,
+      topLimit: 3,
+      discoveryView: 'PRIMARY',
+      sortBy: 'opportunity',
+    });
+
+    // DUMP1 and SCAM1 must NEVER enter primary view
+    expect(primaryRes.selected.some((t) => t.symbol === 'DUMP1' || t.symbol === 'SCAM1')).toBe(false);
+    expect(primaryRes.excludedOrDumpCount).toBe(2);
+    // Bucket diversity prevents 3 identical MICRO clones from taking all 3 slots
+    expect(primaryRes.uniqueBuckets).toBeGreaterThanOrEqual(2);
+    expect(primaryRes.selected.some((t) => t.symbol === 'SML1')).toBe(true);
+
+    // Secondary HIGH_RISK_DUMP audit view exposes DUMP1 & SCAM1
+    const auditRes = rerankWithDiversity({
+      candidates,
+      topLimit: 5,
+      discoveryView: 'HIGH_RISK_DUMP',
+      sortBy: 'opportunity',
+    });
+    expect(auditRes.selected.map((t) => t.symbol)).toEqual(['DUMP1', 'SCAM1']);
+  });
+
+  it('trains ML candidate weights on risk-adjusted outcomes factoring drawdown and LP stability', () => {
+    const baseFeatures = {
+      feature_version: 'f_v2.1',
+      prediction_timestamp: '2026-01-01T00:00:00Z',
+      computed_at_timestamp: '2026-01-01T00:00:00Z',
+      token_age_minutes: 180,
+      liquidity_change_1h: 8,
+      liquidity_to_mc: 0.12,
+      volume_acceleration: 25,
+      volume_to_liquidity: 3.5,
+      buy_sell_imbalance: 0.25,
+      price_return_5m: 2.1,
+      price_return_1h: 11.5,
+      volatility_1h: 3.2,
+      top_10_concentration: 14,
+      sniper_pct: 6,
+      insider_exposure: 12,
+      bundle_concentration: 5,
+      wallet_cluster_score: 24,
+      holder_growth_1h: 6,
+      social_velocity: 62,
+      narrative_acceleration: 18,
+      market_regime_encoded: 0.72,
+      execution_quality: 84,
+      data_freshness_score: 96,
+      paid_promotion_flag: 0,
+      leakage_verified: true,
+    };
+
+    const trained = trainCandidateWeights(
+      [
+        { features: baseFeatures, returnPct: 14, opportunityScore: 82, maxAdverseExcursionPct: -3, actualOutcome: 'POSITIVE' },
+        { features: { ...baseFeatures, price_return_1h: 15 }, returnPct: 11, opportunityScore: 78, maxAdverseExcursionPct: -4, actualOutcome: 'POSITIVE' },
+        { features: { ...baseFeatures, price_return_1h: 9 }, returnPct: 8, opportunityScore: 75, maxAdverseExcursionPct: -5, actualOutcome: 'POSITIVE' },
+        // Volatile flash spike with severe -28% drawdown & LP drain must be treated as negative risk-adjusted target
+        { features: { ...baseFeatures, liquidity_change_1h: -26, volatility_1h: 18 }, returnPct: 4.2, opportunityScore: 71, maxAdverseExcursionPct: -28, actualOutcome: 'STOPPED_OUT' },
+        { features: { ...baseFeatures, liquidity_change_1h: -19, volatility_1h: 15 }, returnPct: -14, opportunityScore: 48, maxAdverseExcursionPct: -22, actualOutcome: 'NEGATIVE' },
+      ],
+      DEFAULT_PRODUCTION_WEIGHTS,
+      'v1.99-test'
+    );
+
+    expect(trained.version).toBe('v1.99-test');
+    const weightSum = Object.values(trained.weights).reduce((a, b) => a + b, 0);
+    expect(weightSum).toBeCloseTo(1, 2);
+    expect(trained.calibration_validated).toBe(true);
   });
 });
 

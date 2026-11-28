@@ -258,7 +258,8 @@ export function runDailyLearningCycle(simulateDegradation = false): {
   // Load prediction+outcome pairs and verify zero temporal leakage (prediction_timestamp <= outcome_timestamp)
   const joined = db
     .prepare(
-      `SELECT p.opportunity_score, p.prediction_timestamp, p.features_snapshot_json, o.return_pct, o.outcome_timestamp, o.prediction_error
+      `SELECT p.opportunity_score, p.prediction_timestamp, p.features_snapshot_json,
+              o.return_pct, o.max_adverse_excursion_pct, o.actual_outcome, o.outcome_timestamp, o.prediction_error
        FROM predictions p
        INNER JOIN prediction_outcomes o ON p.id = o.prediction_id
        ORDER BY p.prediction_timestamp ASC`
@@ -268,11 +269,19 @@ export function runDailyLearningCycle(simulateDegradation = false): {
     prediction_timestamp: string;
     features_snapshot_json: string;
     return_pct: number;
+    max_adverse_excursion_pct: number | null;
+    actual_outcome: string;
     outcome_timestamp: string;
     prediction_error: number;
   }>;
 
-  const cleanSamples: Array<{ features: EngineeredFeatures; returnPct: number; opportunityScore: number }> = [];
+  const cleanSamples: Array<{
+    features: EngineeredFeatures;
+    returnPct: number;
+    opportunityScore: number;
+    maxAdverseExcursionPct?: number;
+    actualOutcome?: string;
+  }> = [];
   for (const row of joined) {
     if (Date.parse(row.prediction_timestamp) > Date.parse(row.outcome_timestamp)) {
       continue; // Skip any corrupted future-leaked record
@@ -285,6 +294,8 @@ export function runDailyLearningCycle(simulateDegradation = false): {
           features: parsed,
           returnPct: row.return_pct,
           opportunityScore: row.opportunity_score,
+          maxAdverseExcursionPct: row.max_adverse_excursion_pct ?? undefined,
+          actualOutcome: row.actual_outcome,
         });
       }
     } catch {

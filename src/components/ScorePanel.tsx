@@ -329,8 +329,60 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
         </div>
       </div>
 
-      {/* Why Opportunity Exists (always scannable) + Expandable Deep Analysis */}
+      {/* Why Opportunity Exists & Stage A Ranking Breakdown */}
       <div className="p-3.5 space-y-3 text-xs">
+        {panel.discovery && (
+          <div className="p-2.5 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-1.5">
+            <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+              <span className="text-slate-400 uppercase tracking-wider">Why Token Ranked Here</span>
+              <span
+                className={`font-semibold ${
+                  panel.discovery.discovery_state === 'TOP OPPORTUNITY' ||
+                  panel.discovery.discovery_state === 'OPPORTUNITY'
+                    ? 'text-[#00E599]'
+                    : panel.discovery.discovery_state === 'WATCH'
+                    ? 'text-sky-300'
+                    : 'text-[#FF4D6A]'
+                }`}
+              >
+                {panel.discovery.discovery_state}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-2.5 gap-y-1 font-mono text-[10px] tabular-nums">
+              {panel.discovery.rank_breakdown.slice(0, 8).map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-center justify-between gap-1 truncate"
+                  title={item.detail}
+                >
+                  <span className="text-slate-400 truncate">{item.label}</span>
+                  <span
+                    className={`font-semibold shrink-0 ${
+                      item.delta > 0
+                        ? 'text-[#00E599]'
+                        : item.delta < 0
+                        ? 'text-[#FF4D6A]'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {item.delta > 0 ? `+${item.delta}` : item.delta}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="text-[10px] text-slate-400 pt-1 border-t border-[#1E2330]/80 flex items-center justify-between font-mono">
+              <span>{panel.discovery.diversity_bucket}</span>
+              <span>
+                {panel.discovery.pullback_classification === 'HEALTHY_PULLBACK'
+                  ? 'Healthy Pullback'
+                  : panel.discovery.pullback_classification === 'STRUCTURAL_DUMP'
+                  ? 'Structural Dump'
+                  : `Weakness ${panel.discovery.structural_weakness_score}/100`}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div>
           <h3 className="font-display text-[11px] uppercase tracking-wider font-semibold text-slate-300 mb-1">
             Why Opportunity Exists

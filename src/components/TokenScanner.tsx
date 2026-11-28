@@ -3,6 +3,7 @@ import { AlertTriangle, PanelLeftClose, RefreshCw } from 'lucide-react';
 import type {
   BriggFilterPreset,
   BriggMode,
+  DiscoveryViewFilter,
   MarketRegimeState,
   RemovedScannerTokenNotice,
   ScannerFunnelStats,
@@ -18,6 +19,8 @@ interface TokenScannerProps {
   onPresetChange: (p: BriggFilterPreset['id']) => void;
   sortBy: string;
   onSortChange: (s: string) => void;
+  discoveryView: DiscoveryViewFilter;
+  onDiscoveryViewChange: (v: DiscoveryViewFilter) => void;
   loading: boolean;
   onRefresh: () => void;
   autoRefreshSec: 0 | 15 | 30 | 60;
@@ -76,6 +79,8 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
   onPresetChange,
   sortBy,
   onSortChange,
+  discoveryView,
+  onDiscoveryViewChange,
   loading,
   onRefresh,
   autoRefreshSec,
@@ -102,7 +107,9 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
             </h2>
             <p className="text-[11px] text-slate-400 font-mono tabular-nums truncate">
               {funnel
-                ? `${funnel.discovered_count} disc → ${funnel.valid_count} valid → ${funnel.quality_candidates_count} qual → ${tokens.length} top`
+                ? `${funnel.discovered_count} disc → ${funnel.quality_candidates_count} qual → ${tokens.length} shown${
+                    funnel.excluded_or_dump_count ? ` (${funnel.excluded_or_dump_count} filtered)` : ''
+                  }`
                 : `${tokens.length} pairs · ML Cohort · ${regime ? regime.regime : 'Solana'}`}
             </p>
           </div>
@@ -169,6 +176,32 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
             <RefreshCw className={`w-3 h-3 text-[#00E599] ${loading ? 'animate-spin' : ''}`} />
             <span>{loading ? 'Reloading' : 'Reload New'}</span>
           </button>
+        </div>
+
+        {/* Stage A Discovery View Switcher (Opportunities vs Watch vs High Risk / Dump) */}
+        <div className="grid grid-cols-3 gap-1">
+          {(
+            [
+              { id: 'PRIMARY', label: 'Opportunities' },
+              { id: 'WATCH', label: 'Watch' },
+              { id: 'HIGH_RISK_DUMP', label: 'Dump / Risk' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onDiscoveryViewChange(tab.id)}
+              className={`px-1.5 py-1 text-[10px] font-mono rounded-sm border transition-colors whitespace-nowrap truncate ${
+                discoveryView === tab.id
+                  ? tab.id === 'HIGH_RISK_DUMP'
+                    ? 'bg-[#FF4D6A]/15 text-[#FF8599] border-[#FF4D6A]/50 font-semibold'
+                    : 'bg-[#00E599]/15 text-[#00E599] border-[#00E599]/50 font-semibold'
+                  : 'bg-[#07080C] text-slate-400 border-[#1E2330] hover:text-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {/* Preset Strip */}
@@ -288,26 +321,27 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
                     {t.confidence_pct}%
                   </span>
                   <span className="inline-flex items-center gap-1.5 min-w-0 justify-end">
-                    {t.pre_dump_level && t.pre_dump_level !== 'NORMAL' && (
+                    {t.pullback_classification === 'HEALTHY_PULLBACK' && (
                       <span
-                        className="text-[9px] font-semibold text-[#FF4D6A] shrink-0"
-                        title={`Pre-Dump Risk: ${t.pre_dump_risk_pct ?? 0}% (${t.pre_dump_level})`}
+                        className="text-[9px] font-semibold text-cyan-300 shrink-0"
+                        title="Healthy pullback with stable LP & constructive flow"
                       >
-                        DUMP {t.pre_dump_risk_pct ?? 0}%
+                        PULLBACK
                       </span>
                     )}
-                    {t.live_signal && (
+                    {discoveryView === 'HIGH_RISK_DUMP' && t.discovery_state && (
                       <span
-                        className={`text-[9px] font-bold shrink-0 ${
-                          t.live_signal === 'BUY'
-                            ? 'text-[#00E599]'
-                            : t.live_signal === 'SELL' || t.live_signal === 'DUMP RISK'
-                            ? 'text-[#FF4D6A]'
-                            : 'text-sky-300'
-                        }`}
-                        title={`Live Signal: ${t.live_signal}${t.decision_status ? ` (${t.decision_status})` : ''}`}
+                        className="text-[9px] font-semibold text-[#FF4D6A] shrink-0 truncate max-w-[90px]"
+                        title={t.ranking_explanation}
                       >
-                        {t.live_signal}
+                        {t.discovery_state === 'DUMP / STRUCTURAL WEAKNESS'
+                          ? `DUMP -${t.dump_penalty ?? 0}`
+                          : t.discovery_state}
+                      </span>
+                    )}
+                    {discoveryView !== 'HIGH_RISK_DUMP' && t.discovery_state === 'TOP OPPORTUNITY' && (
+                      <span className="text-[9px] font-bold text-[#00E599] shrink-0">
+                        TOP
                       </span>
                     )}
                     {t.has_source_conflict && <AlertTriangle className="w-2.5 h-2.5 text-amber-400 shrink-0" />}

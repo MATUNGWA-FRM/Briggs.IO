@@ -18,6 +18,7 @@ import type {
   VolumeIntelligence,
 } from '../../shared/types.ts';
 import { evaluateLiveSignal } from '../../shared/liveSignalEngine.ts';
+import { evaluateTokenDiscovery } from '../analytics/discoveryEngine.ts';
 import { evaluateNoTradeEngine } from '../analytics/noTradeEngine.ts';
 import { classifyTokenKind } from './classifier.ts';
 import { DEFAULT_PRODUCTION_WEIGHTS, runBriggEnsembleModels, type LearnedModelWeights } from './models.ts';
@@ -41,6 +42,7 @@ export function computeBriggScorePanel(params: {
   conflicts: ProviderConflict[];
   freshnessSeconds: number;
   weights?: LearnedModelWeights;
+  presetMinLiquidityUsd?: number;
 }): BriggScorePanelData {
   const {
     tokenAddress,
@@ -61,11 +63,12 @@ export function computeBriggScorePanel(params: {
     conflicts,
     freshnessSeconds,
     weights = DEFAULT_PRODUCTION_WEIGHTS,
+    presetMinLiquidityUsd,
   } = params;
 
   const ml = runBriggEnsembleModels(features, mode, weights);
 
-  // Blend deterministic Brigg Momentum-Liquidity-Flow score (55%) with ML ensemble score (45%)
+  // Blend deterministic Brigg Momentum-Liquidity-Flow score (45%) with ML ensemble score (55%)
   const strategyDeterministic = Math.round(
     (volume.volume_quality_score * 0.25 +
       liquidity.execution_quality_score * 0.2 +
@@ -74,7 +77,7 @@ export function computeBriggScorePanel(params: {
       (checklist.passed_count / checklist.total_count) * 100 * 0.2)
   );
 
-  const opportunityScore = Math.max(
+  const baseOpportunityScore = Math.max(
     4,
     Math.min(97, Math.round(strategyDeterministic * 0.45 + ml.raw_opportunity * 0.55))
   );
@@ -93,6 +96,61 @@ export function computeBriggScorePanel(params: {
   if (freshnessSeconds > 60) confidence -= Math.min(25, (freshnessSeconds - 60) * 0.2);
   const confidencePct = Math.max(15, Math.min(94, Math.round(confidence)));
 
+  const w5m = volume.windows.find((w) => w.timeframe === '5M') || volume.windows[0];
+  const w1h = volume.windows.find((w) => w.timeframe === '1H') || volume.windows[0];
+  const lastCandle = chart.candles[chart.candles.length - 1];
+  const liveSignal = evaluateLiveSignal({
+    mode,
+    price_usd: forensics.price_usd,
+    price_change_5m: forensics.price_change_5m,
+    price_change_1h: forensics.price_change_1h,
+    buys_5m: w5m?.buy_count ?? 12,
+    sells_5m: w5m?.sell_count ?? 10,
+    buys_1h: w1h?.buy_count ?? 80,
+    sells_1h: w1h?.sell_count ?? 70,
+    liquidity_usd: liquidity.current_liquidity_usd,
+    liquidity_growth_1h_pct: liquidity.liquidity_growth_1h_pct,
+    liquidity_change_during_dumps_pct: liquidity.liquidity_change_during_dumps_pct,
+    volume_acceleration_pct: volume.volume_acceleration_pct,
+    volatility_pct: chart.volatility_pct,
+    rsi14: lastCandle?.rsi14 ?? 50,
+    ema9: lastCandle?.ema9 ?? forensics.price_usd,
+    ema21: lastCandle?.ema21 ?? forensics.price_usd,
+    vwap: lastCandle?.vwap ?? forensics.price_usd,
+    support_level: chart.support_levels[0] ?? forensics.price_usd * 0.94,
+    resistance_level: chart.resistance_levels[0] ?? forensics.price_usd * 1.08,
+    execution_quality: slippage.execution_quality_score,
+    sniper_pct: holders.sniper_analysis.supply_pct,
+    bundle_pct: holders.bundle_analysis.combined_supply_pct,
+    social_momentum: social.social_momentum_score,
+    market_regime_score: features.market_regime_encoded,
+    market_regime_label: regime.regime,
+    wash_trading_risk: volume.anomalies.wash_trading_risk,
+    bot_activity_score: volume.anomalies.bot_activity_score,
+    ml_buy_probability_override: Math.round(ml.raw_opportunity),
+    trigger_source: 'INITIAL_ANALYSIS',
+  });
+
+  // STAGE A: Risk-adjusted Discovery & Dump-Filtering Score
+  const discovery = evaluateTokenDiscovery({
+    mode,
+    forensics,
+    liquidity,
+    volume,
+    holders,
+    chart,
+    risk: { ...risk, overall_risk: riskScore },
+    slippage,
+    social,
+    baseOpportunityScore,
+    confidencePct,
+    preDump: liveSignal.pre_dump,
+    freshnessSeconds,
+    presetMinLiquidityUsd,
+  });
+
+  const opportunityScore = discovery.final_opportunity_score;
+
   const noTrade = evaluateNoTradeEngine({
     mode,
     liquidity,
@@ -107,6 +165,7 @@ export function computeBriggScorePanel(params: {
     modelDisagreement: ml.model_disagreement,
   });
 
+  // STAGE B: Action State decision (explicitly separated from Stage A discovery)
   let actionState: ActionState = 'ANALYSIS ONLY';
   if (noTrade.triggered) {
     actionState = 'NO-TRADE';
@@ -186,41 +245,6 @@ export function computeBriggScorePanel(params: {
     active_mode: mode,
   });
 
-  const w5m = volume.windows.find((w) => w.timeframe === '5M') || volume.windows[0];
-  const w1h = volume.windows.find((w) => w.timeframe === '1H') || volume.windows[0];
-  const lastCandle = chart.candles[chart.candles.length - 1];
-  const liveSignal = evaluateLiveSignal({
-    mode,
-    price_usd: forensics.price_usd,
-    price_change_5m: forensics.price_change_5m,
-    price_change_1h: forensics.price_change_1h,
-    buys_5m: w5m?.buy_count ?? 12,
-    sells_5m: w5m?.sell_count ?? 10,
-    buys_1h: w1h?.buy_count ?? 80,
-    sells_1h: w1h?.sell_count ?? 70,
-    liquidity_usd: liquidity.current_liquidity_usd,
-    liquidity_growth_1h_pct: liquidity.liquidity_growth_1h_pct,
-    liquidity_change_during_dumps_pct: liquidity.liquidity_change_during_dumps_pct,
-    volume_acceleration_pct: volume.volume_acceleration_pct,
-    volatility_pct: chart.volatility_pct,
-    rsi14: lastCandle?.rsi14 ?? 50,
-    ema9: lastCandle?.ema9 ?? forensics.price_usd,
-    ema21: lastCandle?.ema21 ?? forensics.price_usd,
-    vwap: lastCandle?.vwap ?? forensics.price_usd,
-    support_level: chart.support_levels[0] ?? forensics.price_usd * 0.94,
-    resistance_level: chart.resistance_levels[0] ?? forensics.price_usd * 1.08,
-    execution_quality: slippage.execution_quality_score,
-    sniper_pct: holders.sniper_analysis.supply_pct,
-    bundle_pct: holders.bundle_analysis.combined_supply_pct,
-    social_momentum: social.social_momentum_score,
-    market_regime_score: features.market_regime_encoded,
-    market_regime_label: regime.regime,
-    wash_trading_risk: volume.anomalies.wash_trading_risk,
-    bot_activity_score: volume.anomalies.bot_activity_score,
-    ml_buy_probability_override: Math.round(ml.raw_opportunity),
-    trigger_source: 'INITIAL_ANALYSIS',
-  });
-
   if (liveSignal.decision_flow.blocked_or_changed_reason) {
     conflicting.unshift(liveSignal.decision_flow.blocked_or_changed_reason);
   }
@@ -244,6 +268,7 @@ export function computeBriggScorePanel(params: {
     market_regime: regime.regime,
     action_state: actionState,
     classification,
+    discovery,
     live_signal: liveSignal,
     no_trade: noTrade,
     model_outputs: {

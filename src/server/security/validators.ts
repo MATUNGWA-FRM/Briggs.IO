@@ -29,6 +29,7 @@ export const ScannerQuerySchema = z.object({
   sortBy: z
     .enum(['opportunity', 'risk', 'confidence', 'volume', 'liquidity', 'age', 'social', 'holder_growth'])
     .default('opportunity'),
+  discoveryView: z.enum(['PRIMARY', 'WATCH', 'HIGH_RISK_DUMP']).default('PRIMARY'),
   q: z.string().max(64).optional(),
   minLiquidity: z.coerce.number().min(0).max(1e9).optional(),
   maxRisk: z.coerce.number().min(0).max(100).optional(),

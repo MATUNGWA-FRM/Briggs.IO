@@ -172,13 +172,33 @@ export function runBriggEnsembleModels(
  * Fits Platt calibration and blends updated feature importance weights from real prediction outcomes.
  */
 export function trainCandidateWeights(
-  samples: Array<{ features: EngineeredFeatures; returnPct: number; opportunityScore: number }>,
+  samples: Array<{
+    features: EngineeredFeatures;
+    returnPct: number;
+    opportunityScore: number;
+    maxAdverseExcursionPct?: number;
+    actualOutcome?: string;
+  }>,
   baseWeights: LearnedModelWeights,
   nextVersion: string
 ): LearnedModelWeights {
   if (samples.length < 5) {
     return { ...baseWeights, version: nextVersion };
   }
+
+  // Risk-adjusted outcome target: rewards sustainable upside without severe drawdown or LP drain
+  const isRiskAdjustedPositive = (s: {
+    features: EngineeredFeatures;
+    returnPct: number;
+    maxAdverseExcursionPct?: number;
+    actualOutcome?: string;
+  }): boolean => {
+    const adverse = s.maxAdverseExcursionPct ?? Math.min(0, s.returnPct);
+    const lpStable = (s.features.liquidity_change_1h ?? 0) >= -12;
+    const controlledDrawdown = adverse >= -12;
+    const outcomeHealthy = s.actualOutcome !== 'NEGATIVE' && s.actualOutcome !== 'STOPPED_OUT';
+    return s.returnPct > 2.5 && controlledDrawdown && lpStable && outcomeHealthy;
+  };
 
   let plattA = baseWeights.platt_a;
   let plattB = baseWeights.platt_b;
@@ -188,7 +208,7 @@ export function trainCandidateWeights(
     let gradA = 0;
     let gradB = 0;
     for (const s of samples) {
-      const y = s.returnPct > 3 ? 1 : 0;
+      const y = isRiskAdjustedPositive(s) ? 1 : 0;
       const x = (s.opportunityScore - 50) / 18;
       const p = sigmoid(-(plattA * x + plattB) + x * 1.4);
       const err = p - y;
@@ -199,9 +219,9 @@ export function trainCandidateWeights(
     plattB -= (lr * gradB) / samples.length;
   }
 
-  // Compute empirical correlation between sub-dimensions and positive returns to refine weights conservatively
-  const pos = samples.filter((s) => s.returnPct > 3);
-  const neg = samples.filter((s) => s.returnPct <= 0);
+  // Compute empirical correlation between sub-dimensions and risk-adjusted positive returns
+  const pos = samples.filter((s) => isRiskAdjustedPositive(s));
+  const neg = samples.filter((s) => !isRiskAdjustedPositive(s));
   const avgDiff = (getter: (f: EngineeredFeatures) => number) => {
     if (pos.length === 0 || neg.length === 0) return 0;
     const pMean = pos.reduce((a, s) => a + getter(s.features), 0) / pos.length;
@@ -214,7 +234,7 @@ export function trainCandidateWeights(
     liquidity: Math.max(0.12, baseWeights.weights.liquidity + avgDiff((f) => f.liquidity_change_1h)),
     volume: Math.max(0.12, baseWeights.weights.volume + avgDiff((f) => f.volume_acceleration)),
     wallet: Math.max(0.1, baseWeights.weights.wallet - avgDiff((f) => f.top_10_concentration)),
-    risk: Math.max(0.08, baseWeights.weights.risk),
+    risk: Math.max(0.08, baseWeights.weights.risk - avgDiff((f) => f.volatility_1h)),
     social: Math.max(0.05, baseWeights.weights.social + avgDiff((f) => f.social_velocity)),
     execution: Math.max(0.04, baseWeights.weights.execution + avgDiff((f) => f.execution_quality)),
     regime: Math.max(0.03, baseWeights.weights.regime),
