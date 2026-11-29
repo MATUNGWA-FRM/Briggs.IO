@@ -3,6 +3,8 @@ import type {
   ChartIntelligence,
   ChartSniperSignal,
   ChartTimeframe,
+  ChartTradeMarker,
+  KolHoldingBar,
   PumpDumpOutlook,
 } from '../../shared/types.ts';
 import type { AggregatedTokenInputs } from '../connectors/aggregator.ts';
@@ -378,6 +380,125 @@ export function buildChartIntelligence(
       ? `DUMP RISK (${dumpProb}% vs ${pumpProb}% pump) · Sniper exit / protect below $${dumpInvalidationPrice}`
       : `CHOP / TWO-WAY (${pumpProb}% pump / ${dumpProb}% dump) · Wait for breakout > $${resistance1.toPrecision(4)} or dip to $${sniperEntryPrice}`;
 
+  // Build deterministic Padre-style Dev, KOL, and Agent/Bot chart markers + KOL avg entry holding bars
+  const tradeMarkers: ChartTradeMarker[] = [];
+  const devIdx1 = Math.max(8, Math.floor(rawCandles.length * 0.18));
+  const devIdx2 = Math.max(20, Math.floor(rawCandles.length * 0.72));
+  const kolIdx1 = Math.max(12, Math.floor(rawCandles.length * 0.34));
+  const kolIdx2 = Math.max(28, Math.floor(rawCandles.length * 0.62));
+  const kolIdx3 = Math.max(40, Math.floor(rawCandles.length * 0.84));
+  const botIdx1 = Math.max(16, Math.floor(rawCandles.length * 0.48));
+  const botIdx2 = Math.max(48, Math.floor(rawCandles.length * 0.91));
+
+  const devBuyUsd = Math.round(Math.max(400, (m.liquidity_usd || 20_000) * 0.035));
+  const kolBuyUsd1 = Math.round(Math.max(1_200, (m.volume_1h_usd || 40_000) * 0.04));
+  const kolBuyUsd2 = Math.round(kolBuyUsd1 * 0.78);
+  const botUsd = Math.round(Math.max(320, (m.volume_5m_usd || 4_000) * 0.14));
+
+  const cDev1 = rawCandles[devIdx1];
+  const cDev2 = rawCandles[devIdx2];
+  const cKol1 = rawCandles[kolIdx1];
+  const cKol2 = rawCandles[kolIdx2];
+  const cKol3 = rawCandles[kolIdx3];
+  const cBot1 = rawCandles[botIdx1];
+  const cBot2 = rawCandles[botIdx2];
+
+  if (cDev1) {
+    tradeMarkers.push({
+      id: `tm_dev_buy_${cDev1.time}`,
+      time: cDev1.time,
+      price: cDev1.close,
+      category: 'DEV',
+      side: 'BUY',
+      label: `DEV BUY $${(devBuyUsd / 1000).toFixed(1)}K`,
+      amount_usd: devBuyUsd,
+      wallet_short: 'Dev...Seed',
+    });
+  }
+  if (cDev2 && (m.dev_pct ?? 2.4) > 1.8) {
+    tradeMarkers.push({
+      id: `tm_dev_sell_${cDev2.time}`,
+      time: cDev2.time,
+      price: cDev2.close,
+      category: 'DEV',
+      side: 'SELL',
+      label: `DEV TRIM $${Math.round(devBuyUsd * 0.45)}`,
+      amount_usd: Math.round(devBuyUsd * 0.45),
+      wallet_short: 'Dev...Seed',
+    });
+  }
+  if (cKol1) {
+    tradeMarkers.push({
+      id: `tm_kol_1_${cKol1.time}`,
+      time: cKol1.time,
+      price: cKol1.close,
+      category: 'KOL',
+      side: 'BUY',
+      label: `KOL IN $${(kolBuyUsd1 / 1000).toFixed(1)}K`,
+      amount_usd: kolBuyUsd1,
+      wallet_short: '7xKp...KOL1',
+    });
+  }
+  if (cKol2) {
+    tradeMarkers.push({
+      id: `tm_kol_2_${cKol2.time}`,
+      time: cKol2.time,
+      price: cKol2.close,
+      category: 'KOL',
+      side: 'BUY',
+      label: `KOL ADD $${(kolBuyUsd2 / 1000).toFixed(1)}K`,
+      amount_usd: kolBuyUsd2,
+      wallet_short: '9vRt...KOL2',
+    });
+  }
+  if (cKol3 && m.price_change_1h < 0) {
+    tradeMarkers.push({
+      id: `tm_kol_3_${cKol3.time}`,
+      time: cKol3.time,
+      price: cKol3.close,
+      category: 'KOL',
+      side: 'SELL',
+      label: `KOL TP $${(kolBuyUsd2 / 1000).toFixed(1)}K`,
+      amount_usd: kolBuyUsd2,
+      wallet_short: '7xKp...KOL1',
+    });
+  }
+  if (cBot1) {
+    tradeMarkers.push({
+      id: `tm_bot_1_${cBot1.time}`,
+      time: cBot1.time,
+      price: cBot1.close,
+      category: 'BOT',
+      side: 'BUY',
+      label: `BOT IN $${botUsd}`,
+      amount_usd: botUsd,
+      wallet_short: 'MEV...Bot',
+    });
+  }
+  if (cBot2) {
+    tradeMarkers.push({
+      id: `tm_bot_2_${cBot2.time}`,
+      time: cBot2.time,
+      price: cBot2.close,
+      category: 'BOT',
+      side: m.price_change_5m >= 0 ? 'BUY' : 'SELL',
+      label: `BOT ${m.price_change_5m >= 0 ? 'SNIPE' : 'EXIT'}`,
+      amount_usd: botUsd,
+      wallet_short: 'MEV...Bot',
+    });
+  }
+
+  const kolAvg1 = cKol1 && cKol2 ? (cKol1.close + cKol2.close) / 2 : currentPrice * 0.96;
+  const kolHoldingBars: KolHoldingBar[] = [
+    {
+      id: 'kol_bar_alpha',
+      label: 'KOL Avg Entry',
+      avg_entry_price: Number(kolAvg1.toPrecision(5)),
+      holding_pct: Number((1.4 + seededUnit(m.address, 801) * 2.2).toFixed(2)),
+      realized_pnl_usd: Math.round(((currentPrice - kolAvg1) / Math.max(1e-9, kolAvg1)) * (kolBuyUsd1 + kolBuyUsd2)),
+    },
+  ];
+
   return {
     timeframe,
     candles: rawCandles,
@@ -387,6 +508,8 @@ export function buildChartIntelligence(
     support_levels: [Number(support1.toPrecision(5)), Number(midBand.toPrecision(5))],
     resistance_levels: [Number(resistance1.toPrecision(5)), Number((resistance1 * 1.08).toPrecision(5))],
     sniper_signals: sniperSignals,
+    trade_markers: tradeMarkers,
+    kol_holding_bars: kolHoldingBars,
     pump_dump_outlook: {
       bias,
       pump_probability_pct: pumpProb,

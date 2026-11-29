@@ -59,10 +59,24 @@ import {
   type NotificationPrefs,
 } from './shared/notificationConfig';
 import {
+  loadChartMarkerSettings,
+  loadExecutionSettings,
+  saveChartMarkerSettings,
+  saveExecutionSettings,
+  type ExecutionSettings,
+  type StagedOrderItem,
+} from './shared/executionConfig';
+import {
   applyThemeCssVars,
+  getChartPaletteForTheme,
+  loadAppearanceSettings,
   loadSavedThemeColors,
+  resetAppearanceSettings,
   resetDefaultThemeColors,
+  saveAppearanceSettings,
   saveThemeColors,
+  THEME_MODE_METAS,
+  type AppearanceSettings,
   type TerminalThemeColors,
 } from './shared/themeConfig';
 import {
@@ -104,6 +118,7 @@ import type {
   AlertRule,
   BriggFilterPreset,
   BriggMode,
+  ChartMarkerSettings,
   ChartTimeframe,
   DiscoveryViewFilter,
   Horizon,
@@ -162,7 +177,17 @@ export default function App() {
   const [regime, setRegime] = useState<MarketRegimeState | undefined>(undefined);
 
   const [selectedAddress, setSelectedAddress] = useState<string>(DEFAULT_TOKEN);
-  const [positionSizeUsd, setPositionSizeUsd] = useState<number>(1500);
+  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>(() =>
+    loadExecutionSettings()
+  );
+  const positionSizeUsd = executionSettings.positionSizeUsd;
+  const setPositionSizeUsd = useCallback((usd: number) => {
+    setExecutionSettings((prev) => ({ ...prev, positionSizeUsd: usd }));
+  }, []);
+  const [stagedOrders, setStagedOrders] = useState<StagedOrderItem[]>([]);
+  const [chartMarkerSettings, setChartMarkerSettings] = useState<ChartMarkerSettings>(() =>
+    loadChartMarkerSettings()
+  );
   const [analysis, setAnalysis] = useState<TokenAnalysisResponse | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -244,6 +269,7 @@ export default function App() {
   const [notificationPrefs, setNotificationPrefs] = useState<NotificationPrefs>(() =>
     loadSavedNotificationPrefs()
   );
+  const [appearance, setAppearance] = useState<AppearanceSettings>(() => loadAppearanceSettings());
   const [themeColors, setThemeColors] = useState<TerminalThemeColors>(() => loadSavedThemeColors());
   const [glossaryEntries, setGlossaryEntries] = useState<TerminologyEntry[]>(() =>
     loadSavedGlossaryEntries()
@@ -253,15 +279,24 @@ export default function App() {
   const [toastNowMs, setToastNowMs] = useState<number>(() => Date.now());
   const lastBuyToastMsRef = useRef<number>(0);
 
-  // Persist layout, theme colors, glossary, notification & Live Signal preferences to localStorage
+  // Persist layout, appearance, theme colors, execution presets, chart markers, glossary & preferences to localStorage
   useEffect(() => {
     saveLayout(layout);
   }, [layout]);
 
   useEffect(() => {
-    applyThemeCssVars(themeColors);
+    applyThemeCssVars(themeColors, appearance);
+    saveAppearanceSettings(appearance);
     saveThemeColors(themeColors);
-  }, [themeColors]);
+  }, [themeColors, appearance]);
+
+  useEffect(() => {
+    saveExecutionSettings(executionSettings);
+  }, [executionSettings]);
+
+  useEffect(() => {
+    saveChartMarkerSettings(chartMarkerSettings);
+  }, [chartMarkerSettings]);
 
   useEffect(() => {
     saveGlossaryEntries(glossaryEntries);
@@ -452,7 +487,17 @@ export default function App() {
   const handleResetDefaultColors = () => {
     const defaults = resetDefaultThemeColors();
     setThemeColors(defaults);
-    applyThemeCssVars(defaults);
+  };
+
+  const handleResetAppearance = () => {
+    setAppearance(resetAppearanceSettings());
+  };
+
+  const handleCycleThemeMode = () => {
+    const ids = THEME_MODE_METAS.map((m) => m.id);
+    const idx = ids.indexOf(appearance.theme);
+    const nextTheme = ids[(idx + 1) % ids.length];
+    setAppearance((prev) => ({ ...prev, theme: nextTheme }));
   };
 
   const loadAlerts = useCallback(async () => {
@@ -835,10 +880,11 @@ export default function App() {
   const hiddenTabs = WORKSPACE_TABS_META.filter((t) => !layout.openTabs.includes(t.id));
   const anyPanelHidden =
     !layout.showScanner || !layout.showChart || !layout.showLowerPanel || !layout.showScorePanel;
+  const chartPalette = getChartPaletteForTheme(appearance, themeColors);
 
   return (
     <div
-      className={`h-screen w-screen flex flex-col bg-[#07080C] text-slate-100 overflow-hidden ${
+      className={`h-screen w-screen flex flex-col bg-[#07080C] bg-subtle-pattern text-slate-100 overflow-hidden ${
         resizingAxis ? 'select-none' : ''
       }`}
     >
@@ -856,6 +902,8 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         dataStatus={analysis?.forensics.data_status || 'LOADING'}
         streaming={streaming}
+        themeMode={appearance.theme}
+        onCycleThemeMode={handleCycleThemeMode}
       />
 
       {activeView === 'MODEL_CENTER' ? (
@@ -1099,6 +1147,10 @@ export default function App() {
                       onChangeAiOverlay={setAiOverlaySettings}
                       indicatorStates={indicatorStates}
                       onChangeIndicatorStates={setIndicatorStates}
+                      chartPalette={chartPalette}
+                      markerSettings={chartMarkerSettings}
+                      onChangeMarkerSettings={setChartMarkerSettings}
+                      stagedOrders={stagedOrders}
                     />
 
                     {/* Horizontal Drag Handle between Chart & Lower Workspace */}
@@ -1258,6 +1310,10 @@ export default function App() {
                               onChangeAiOverlay={setAiOverlaySettings}
                               indicatorStates={indicatorStates}
                               onChangeIndicatorStates={setIndicatorStates}
+                              chartPalette={chartPalette}
+                              markerSettings={chartMarkerSettings}
+                              onChangeMarkerSettings={setChartMarkerSettings}
+                              stagedOrders={stagedOrders}
                             />
                           )}
                           {layout.activeTab === 'ANALYSIS' && (
@@ -1368,6 +1424,8 @@ export default function App() {
                 panel={analysis.score_panel}
                 buys5m={liveBuys5m}
                 sells5m={liveSells5m}
+                spotPriceUsd={livePrice}
+                liquidityUsd={liveLiq}
                 onRecordPrediction={handleRecordPrediction}
                 onSubmitOverride={handleSubmitOverride}
                 recording={recordingPred}
@@ -1376,6 +1434,15 @@ export default function App() {
                 onSwitchMode={setMode}
                 liveSignal={liveSignal ?? analysis.score_panel.live_signal}
                 liveSignalSettings={liveSignalSettings}
+                executionSettings={executionSettings}
+                onChangeExecutionSettings={setExecutionSettings}
+                stagedOrders={stagedOrders}
+                onStageOrder={(order) =>
+                  setStagedOrders((prev) => [order, ...prev].slice(0, 20))
+                }
+                onRemoveStagedOrder={(id) =>
+                  setStagedOrders((prev) => prev.filter((o) => o.id !== id))
+                }
               />
             </>
           )}
@@ -1421,6 +1488,9 @@ export default function App() {
         onTogglePanel={handleTogglePanel}
         onToggleTab={handleToggleTab}
         onResetLayout={handleResetLayout}
+        appearance={appearance}
+        onChangeAppearance={setAppearance}
+        onResetAppearance={handleResetAppearance}
         themeColors={themeColors}
         onChangeThemeColors={setThemeColors}
         onResetDefaultColors={handleResetDefaultColors}

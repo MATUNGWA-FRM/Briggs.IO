@@ -5,7 +5,6 @@ import {
   Bell,
   BookOpen,
   BrainCircuit,
-  Check,
   HelpCircle,
   LayoutTemplate,
   Palette,
@@ -34,12 +33,9 @@ import {
   type SignalEngineThresholds,
 } from '../shared/terminalSettings';
 import type { TerminologyEntry } from '../shared/terminology';
-import {
-  APP_THEME_PRESETS,
-  DEFAULT_TERMINAL_COLORS,
-  findMatchingThemePresetId,
-  isDefaultThemeColors,
-  type TerminalThemeColors,
+import type {
+  AppearanceSettings,
+  TerminalThemeColors,
 } from '../shared/themeConfig';
 import type {
   BriggFilterPreset,
@@ -47,11 +43,13 @@ import type {
   ScannerFunnelStats,
   SystemObservability,
 } from '../shared/types';
+import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
 import { LayoutSettingsPanel } from './LayoutCustomizer';
 import { NotificationSettingsControls } from './NotificationSettingsControls';
 import { TerminalGuidePanel } from './TerminalGuidePanel';
 
 type SettingsTabId =
+  | 'APPEARANCE'
   | 'SIGNAL_ENGINE'
   | 'INDICATORS'
   | 'SCANNER'
@@ -71,6 +69,9 @@ interface SettingsObservabilityModalProps {
   onTogglePanel: (panel: 'showScanner' | 'showChart' | 'showLowerPanel' | 'showScorePanel') => void;
   onToggleTab: (tabId: WorkspaceTabId) => void;
   onResetLayout: () => void;
+  appearance: AppearanceSettings;
+  onChangeAppearance: (next: AppearanceSettings) => void;
+  onResetAppearance: () => void;
   themeColors: TerminalThemeColors;
   onChangeThemeColors: (next: TerminalThemeColors) => void;
   onResetDefaultColors: () => void;
@@ -98,15 +99,6 @@ interface SettingsObservabilityModalProps {
   onOpenMlCenter?: () => void;
 }
 
-const COLOR_FIELDS: Array<{ key: keyof TerminalThemeColors; label: string; hint: string }> = [
-  { key: 'bgCanvas', label: 'Canvas Background', hint: 'Main terminal backdrop (#07080C)' },
-  { key: 'bgSurface', label: 'Panel Surface', hint: 'Cards, sidebars & headers (#0C0E14)' },
-  { key: 'borderColor', label: 'Grid & Borders', hint: 'Dividers & pane borders (#1E2330)' },
-  { key: 'accentColor', label: 'Primary Accent', hint: 'Active tabs & highlights (#7C5CFF)' },
-  { key: 'bullColor', label: 'Pump / Bullish', hint: 'Buy pressure & positive delta (#00E599)' },
-  { key: 'bearColor', label: 'Dump / Bearish', hint: 'Sell pressure & risk alerts (#FF4D6A)' },
-];
-
 const INDICATOR_GROUPS: Array<{
   key: keyof ChartIndicatorStates;
   group: string;
@@ -130,6 +122,9 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
   onTogglePanel,
   onToggleTab,
   onResetLayout,
+  appearance,
+  onChangeAppearance,
+  onResetAppearance,
   themeColors,
   onChangeThemeColors,
   onResetDefaultColors,
@@ -156,9 +151,9 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
   mlModelVersion,
   onOpenMlCenter,
 }) => {
-  const [tab, setTab] = useState<SettingsTabId>('SIGNAL_ENGINE');
+  const [tab, setTab] = useState<SettingsTabId>('APPEARANCE');
   const [manualSubTab, setManualSubTab] = useState<ManualSubTab>('GUIDE');
-  const [advSubTab, setAdvSubTab] = useState<AdvancedSubTab>('COLORS');
+  const [advSubTab, setAdvSubTab] = useState<AdvancedSubTab>('LAYOUT');
   const [obs, setObs] = useState<SystemObservability | null>(null);
   const [presets, setPresets] = useState<BriggFilterPreset[]>([]);
   const [glossaryQuery, setGlossaryQuery] = useState('');
@@ -186,16 +181,13 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
 
   if (!open) return null;
 
-  const isDefaultColors = isDefaultThemeColors(themeColors);
-  const activePresetId = findMatchingThemePresetId(themeColors);
-
   const handleAddGlossarySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTerm.trim() || !newDef.trim()) return;
     onAddGlossaryTerm({
-      term: newTerm,
-      definition: newDef,
-      analytical_caveat: newCaveat,
+      term: newTerm.trim(),
+      definition: newDef.trim(),
+      analytical_caveat: newCaveat.trim() || undefined,
     });
     setNewTerm('');
     setNewDef('');
@@ -204,6 +196,7 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
   };
 
   const tabs: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
+    { id: 'APPEARANCE', label: 'Appearance', icon: <Palette className="w-3.5 h-3.5" /> },
     { id: 'SIGNAL_ENGINE', label: 'Signal Engine', icon: <Radio className="w-3.5 h-3.5" /> },
     { id: 'INDICATORS', label: 'Indicators', icon: <BarChart3 className="w-3.5 h-3.5" /> },
     { id: 'SCANNER', label: 'Scanner', icon: <Radar className="w-3.5 h-3.5" /> },
@@ -251,6 +244,18 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* 0. TELEGRAM-STYLE APPEARANCE TAB */}
+          {tab === 'APPEARANCE' && (
+            <AppearanceSettingsPanel
+              appearance={appearance}
+              onChangeAppearance={onChangeAppearance}
+              onResetAppearance={onResetAppearance}
+              themeColors={themeColors}
+              onChangeThemeColors={onChangeThemeColors}
+              onResetDefaultColors={onResetDefaultColors}
+            />
+          )}
+
           {/* 1. SIGNAL ENGINE TAB */}
           {tab === 'SIGNAL_ENGINE' && (
             <div className="space-y-4">
@@ -1021,14 +1026,17 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
                   />
                   <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] flex items-center justify-between gap-3">
                     <div>
-                      <div className="font-display font-semibold text-slate-100">Terminal Color Theme</div>
+                      <div className="font-display font-semibold text-slate-100">Appearance &amp; Colors</div>
                       <div className="text-[11px] text-slate-400">
-                        {isDefaultColors ? 'Using default Brigg.AI dark terminal colors' : 'Custom terminal colors active'}
+                        Active Mode: <span className="font-mono text-[#C4B5FD]">{appearance.theme}</span>
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={onResetDefaultColors}
+                      onClick={() => {
+                        onResetAppearance();
+                        onResetDefaultColors();
+                      }}
                       className="px-2.5 py-1 rounded-sm border border-[#1E2330] bg-[#12151E] hover:border-[#7C5CFF]/50 text-[11px] font-mono text-slate-200 hover:text-[#C4B5FD] inline-flex items-center gap-1.5 shrink-0"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -1039,110 +1047,14 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
               )}
 
               {advSubTab === 'COLORS' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-display font-semibold text-slate-100">App Themes &amp; Terminal Colors</h3>
-                      <p className="text-[11px] text-slate-400">
-                        Pick a curated app theme or fine-tune individual terminal colors.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onResetDefaultColors}
-                      className="px-3 py-1.5 rounded-sm border border-[#7C5CFF]/50 bg-[#7C5CFF]/15 hover:bg-[#7C5CFF]/25 text-[11px] font-mono font-semibold text-[#C4B5FD] inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Reset Default Colors
-                    </button>
-                  </div>
-
-                  <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                        App Themes ({APP_THEME_PRESETS.length})
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {activePresetId ? 'Preset Active' : 'Custom Palette'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {APP_THEME_PRESETS.map((preset) => {
-                        const active = activePresetId === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => onChangeThemeColors({ ...preset.colors })}
-                            className={`p-2.5 rounded-sm border text-left transition-colors ${
-                              active
-                                ? 'border-[#7C5CFF] bg-[#7C5CFF]/15'
-                                : 'border-[#1E2330] bg-[#0C0E14] hover:border-[#2C3448]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-display font-semibold text-slate-100 truncate">
-                                {preset.name}
-                              </span>
-                              {active && <Check className="w-3.5 h-3.5 text-[#00E599] shrink-0" />}
-                            </div>
-                            <div className="text-[10px] text-slate-400 truncate mt-0.5">{preset.description}</div>
-                            <div className="flex items-center gap-1.5 mt-2">
-                              {[
-                                preset.colors.bgCanvas,
-                                preset.colors.bgSurface,
-                                preset.colors.borderColor,
-                                preset.colors.accentColor,
-                                preset.colors.bullColor,
-                                preset.colors.bearColor,
-                              ].map((hex, i) => (
-                                <span
-                                  key={i}
-                                  className="w-4 h-3 rounded-sm border border-white/15"
-                                  style={{ backgroundColor: hex }}
-                                  title={hex}
-                                />
-                              ))}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {COLOR_FIELDS.map((field) => {
-                      const currentVal = themeColors[field.key];
-                      const defaultVal = DEFAULT_TERMINAL_COLORS[field.key];
-                      return (
-                        <div
-                          key={field.key}
-                          className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-medium text-slate-100 truncate">{field.label}</div>
-                            <div className="text-[10px] text-slate-400 truncate">{field.hint}</div>
-                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                              Current: <span className="text-slate-300">{currentVal}</span> · Default: {defaultVal}
-                            </div>
-                          </div>
-                          <input
-                            type="color"
-                            value={currentVal}
-                            onChange={(e) =>
-                              onChangeThemeColors({
-                                ...themeColors,
-                                [field.key]: e.target.value.toUpperCase(),
-                              })
-                            }
-                            aria-label={field.label}
-                            className="w-9 h-9 rounded-sm border border-[#1E2330] bg-transparent cursor-pointer shrink-0"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <AppearanceSettingsPanel
+                  appearance={appearance}
+                  onChangeAppearance={onChangeAppearance}
+                  onResetAppearance={onResetAppearance}
+                  themeColors={themeColors}
+                  onChangeThemeColors={onChangeThemeColors}
+                  onResetDefaultColors={onResetDefaultColors}
+                />
               )}
 
               {advSubTab === 'NOTIFICATIONS' && (

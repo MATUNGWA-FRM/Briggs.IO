@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertTriangle, PanelLeftClose, RefreshCw } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Eye, PanelLeftClose, RefreshCw } from 'lucide-react';
 import type {
   BriggFilterPreset,
   BriggMode,
@@ -9,6 +9,8 @@ import type {
   ScannerFunnelStats,
   ScannerTokenSummary,
 } from '../shared/types';
+
+export type TrenchesStageFilter = 'ALL' | 'NEW' | 'ALMOST_BONDED' | 'MIGRATED';
 
 interface TokenScannerProps {
   mode: BriggMode;
@@ -34,10 +36,15 @@ interface TokenScannerProps {
   onCollapse?: () => void;
 }
 
-const PRESET_TABS: Array<{ id: BriggFilterPreset['id']; label: string }> = [
-  { id: 'GENERAL', label: 'All' },
-  { id: 'SOON_PAIR', label: 'Soon <60m' },
-  { id: 'MIGRATED_PAIR', label: 'Migrated' },
+const STAGE_TABS: Array<{ id: TrenchesStageFilter; label: string; presetId: BriggFilterPreset['id'] }> = [
+  { id: 'ALL', label: 'All', presetId: 'GENERAL' },
+  { id: 'NEW', label: 'New', presetId: 'GENERAL' },
+  { id: 'ALMOST_BONDED', label: 'Almost Bonded', presetId: 'SOON_PAIR' },
+  { id: 'MIGRATED', label: 'Migrated', presetId: 'MIGRATED_PAIR' },
+];
+
+const QUICK_FILTER_CHIPS: Array<{ id: BriggFilterPreset['id']; label: string }> = [
+  { id: 'GENERAL', label: 'All Flow' },
   { id: 'SCALPING_15M', label: '15M Scalp' },
   { id: 'DEXSCREENER_MEME', label: 'Meme' },
   { id: 'AXIOM_STYLE', label: 'Axiom' },
@@ -93,6 +100,30 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
   widthPx,
   onCollapse,
 }) => {
+  const [stageFilter, setStageFilter] = useState<TrenchesStageFilter>('ALL');
+
+  const handleSelectStage = (stage: TrenchesStageFilter, linkedPreset: BriggFilterPreset['id']) => {
+    setStageFilter(stage);
+    if (preset !== linkedPreset) {
+      onPresetChange(linkedPreset);
+    }
+  };
+
+  const visibleTokens = useMemo(() => {
+    if (stageFilter === 'ALL') return tokens;
+    const matched = tokens.filter((t) => {
+      const stage =
+        t.lifecycle_stage ??
+        (t.migration_status === 'MIGRATED'
+          ? 'MIGRATED'
+          : t.age_minutes <= 60
+          ? 'NEW'
+          : 'ALMOST_BONDED');
+      return stage === stageFilter;
+    });
+    return matched;
+  }, [tokens, stageFilter]);
+
   return (
     <aside
       style={widthPx ? ({ '--panel-w': `${widthPx}px` } as React.CSSProperties) : undefined}
@@ -107,10 +138,10 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
             </h2>
             <p className="text-[11px] text-slate-400 font-mono tabular-nums truncate">
               {funnel
-                ? `${funnel.discovered_count} disc → ${funnel.quality_candidates_count} qual → ${tokens.length} shown${
+                ? `${funnel.discovered_count} disc → ${funnel.quality_candidates_count} qual → ${visibleTokens.length} shown${
                     funnel.excluded_or_dump_count ? ` (${funnel.excluded_or_dump_count} filtered)` : ''
                   }`
-                : `${tokens.length} pairs · ML Cohort · ${regime ? regime.regime : 'Solana'}`}
+                : `${visibleTokens.length} pairs · ML Cohort · ${regime ? regime.regime : 'Solana'}`}
             </p>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -204,16 +235,40 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
           ))}
         </div>
 
-        {/* Preset Strip */}
+        {/* Trenches Lifecycle Stages: All | New | Almost Bonded | Migrated */}
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Trenches Lifecycle Stage">
+          {STAGE_TABS.map((st) => {
+            const active = stageFilter === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => handleSelectStage(st.id, st.presetId)}
+                className={`px-1 py-1 text-[10px] font-mono rounded-sm border transition-colors whitespace-nowrap truncate ${
+                  active
+                    ? 'bg-[#7C5CFF]/25 text-[#C4B5FD] border-[#7C5CFF]/60 font-semibold'
+                    : 'bg-[#07080C] text-slate-400 border-[#1E2330] hover:text-slate-200'
+                }`}
+              >
+                {st.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quick Filter Chips */}
         <div className="flex flex-wrap items-center gap-1">
-          {PRESET_TABS.map((p) => (
+          {QUICK_FILTER_CHIPS.map((p) => (
             <button
               key={p.id}
               type="button"
-              onClick={() => onPresetChange(p.id)}
+              onClick={() => {
+                setStageFilter('ALL');
+                onPresetChange(p.id);
+              }}
               className={`px-2 py-0.5 text-[10px] font-mono rounded-sm border transition-colors whitespace-nowrap shrink-0 ${
-                preset === p.id
-                  ? 'bg-[#7C5CFF]/25 text-[#C4B5FD] border-[#7C5CFF]/50'
+                preset === p.id && stageFilter === 'ALL'
+                  ? 'bg-[#171B26] text-slate-100 border-[#7C5CFF]/50 font-semibold'
                   : 'bg-[#07080C] text-slate-400 border-[#1E2330] hover:text-slate-200'
               }`}
             >
@@ -238,16 +293,34 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
 
       {/* Dense Padre Trenches Pair List */}
       <div className="flex-1 overflow-y-auto divide-y divide-[#1E2330]/70">
-        {loading && tokens.length === 0 ? (
+        {loading && visibleTokens.length === 0 ? (
           <div className="p-3 space-y-2">
             {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="h-14 bg-[#12151E] rounded-sm animate-pulse" />
             ))}
           </div>
+        ) : visibleTokens.length === 0 ? (
+          <div className="p-4 text-center space-y-2 text-[11px] font-mono text-slate-400">
+            <div>No {stageFilter.toLowerCase().replace('_', ' ')} pairs in current {mode.toLowerCase()} batch.</div>
+            <button
+              type="button"
+              onClick={() => handleSelectStage('ALL', 'GENERAL')}
+              className="px-2.5 py-1 rounded-sm border border-[#7C5CFF]/50 bg-[#7C5CFF]/15 text-[#C4B5FD]"
+            >
+              Show All Stages
+            </button>
+          </div>
         ) : (
-          tokens.map((t) => {
+          visibleTokens.map((t) => {
             const isSelected = t.address === selectedAddress;
             const isNew = Boolean(newAddresses?.has(t.address));
+            const stage =
+              t.lifecycle_stage ??
+              (t.migration_status === 'MIGRATED'
+                ? 'MIGRATED'
+                : t.age_minutes <= 60
+                ? 'NEW'
+                : 'ALMOST_BONDED');
             const actionColor =
               t.action_state === 'NO-TRADE'
                 ? 'text-[#FF4D6A]'
@@ -289,12 +362,22 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
                           {formatAge(t.age_minutes)} ·{' '}
                           <span className={t.classification?.classified_mode === 'SHITCOIN' ? 'text-amber-300' : 'text-cyan-300'}>
                             {t.classification?.classified_mode === 'SHITCOIN' ? 'SHIT' : 'MEME'}
-                          </span>{' '}
-                          · {t.data_status}
+                          </span>
+                          {stage === 'ALMOST_BONDED' && t.bonding_progress_pct !== undefined
+                            ? ` · ${t.bonding_progress_pct}%`
+                            : ''}
                         </span>
                       </div>
-                      <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
-                        MC {formatCompactUsd(t.market_cap_usd)} · L {formatCompactUsd(t.liquidity_usd)}
+                      <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate flex items-center gap-1.5">
+                        <span>
+                          MC {formatCompactUsd(t.market_cap_usd)} · L {formatCompactUsd(t.liquidity_usd)}
+                        </span>
+                        {typeof t.viewer_count === 'number' && (
+                          <span className="inline-flex items-center gap-0.5 text-slate-400" title="Active viewers & watchers">
+                            <Eye className="w-2.5 h-2.5" />
+                            {t.viewer_count}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

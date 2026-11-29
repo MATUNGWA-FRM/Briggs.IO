@@ -524,6 +524,38 @@ export interface PumpDumpOutlook {
   headline: string;
 }
 
+export type ChartTradeMarkerCategory = 'DEV' | 'KOL' | 'PERSONAL' | 'BOT';
+export type ChartMarkerSize = 'SM' | 'MD' | 'LG';
+
+export interface ChartTradeMarker {
+  id: string;
+  time: number; // unix seconds matching candle bar
+  price: number;
+  category: ChartTradeMarkerCategory;
+  side: 'BUY' | 'SELL';
+  label: string;
+  amount_usd: number;
+  wallet_short?: string;
+}
+
+export interface KolHoldingBar {
+  id: string;
+  label: string;
+  avg_entry_price: number;
+  holding_pct: number;
+  realized_pnl_usd: number;
+}
+
+export interface ChartMarkerSettings {
+  showDev: boolean;
+  showKol: boolean;
+  showPersonal: boolean;
+  showBot: boolean;
+  showKolHoldingBars: boolean;
+  size: ChartMarkerSize;
+  xShiftBars: number; // -10..10
+}
+
 export interface ChartIntelligence {
   timeframe: ChartTimeframe;
   candles: CandlePoint[];
@@ -533,6 +565,8 @@ export interface ChartIntelligence {
   support_levels: number[];
   resistance_levels: number[];
   sniper_signals: ChartSniperSignal[];
+  trade_markers?: ChartTradeMarker[];
+  kol_holding_bars?: KolHoldingBar[];
   pump_dump_outlook: PumpDumpOutlook;
   breakout_sequence: {
     current_stage:
@@ -882,6 +916,10 @@ export interface ScannerTokenSummary {
   insider_exposure: number;
   bundle_pct: number;
   migration_status: TokenForensics['migration_status'];
+  lifecycle_stage?: 'NEW' | 'ALMOST_BONDED' | 'MIGRATED';
+  bonding_progress_pct?: number;
+  viewer_count?: number;
+  watcher_count?: number;
   social_momentum: number;
   holder_growth_1h_pct: number;
   opportunity_score: number;

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -7,21 +8,129 @@
 }
 
 @layer base {
-  :root {
-    --brigg-bg: #07080C;
-    --brigg-surface: #0C0E14;
-    --brigg-border: #1E2330;
-    --brigg-accent: #7C5CFF;
-    --brigg-bull: #00E599;
-    --brigg-bear: #FF4D6A;
+  :root,
+  :root[data-theme="dark"] {
+    --bg-app: #07080C;
+    --bg-panel: #0C0E14;
+    --bg-card: #12151E;
+    --bg-elevated: #171B26;
+    --text-primary: #F1F5F9;
+    --text-muted: #94A3B8;
+    --text-subtle: #64748B;
+    --border-subtle: #1E2330;
+    --border-strong: #282F42;
+    --accent: #7C5CFF;
+    --accent-soft: rgba(124, 92, 255, 0.18);
+    --accent-text: #C4B5FD;
+    --bull: #00E599;
+    --bear: #FF4D6A;
+    --warn: #F59E0B;
+    --pattern-opacity: 0;
+    --font-scale: 1;
+
+    --brigg-bg: var(--bg-app);
+    --brigg-surface: var(--bg-panel);
+    --brigg-border: var(--border-subtle);
+    --brigg-accent: var(--accent);
+    --brigg-bull: var(--bull);
+    --brigg-bear: var(--bear);
+  }
+
+  :root[data-theme="tg-night"] {
+    --bg-app: #0E1621;
+    --bg-panel: #17212B;
+    --bg-card: #1E2C3A;
+    --bg-elevated: #243447;
+    --text-primary: #E8EFF7;
+    --text-muted: #8EA2B8;
+    --text-subtle: #6C8299;
+    --border-subtle: #26384B;
+    --border-strong: #324861;
+    --bull: #00E599;
+    --bear: #FF5C77;
+    --warn: #FBBF24;
+  }
+
+  :root[data-theme="amoled"] {
+    --bg-app: #000000;
+    --bg-panel: #050507;
+    --bg-card: #0B0C10;
+    --bg-elevated: #12141C;
+    --text-primary: #F8FAFC;
+    --text-muted: #94A3B8;
+    --text-subtle: #64748B;
+    --border-subtle: #1A1D26;
+    --border-strong: #262A38;
+    --bull: #00E599;
+    --bear: #FF4D6A;
+    --warn: #F59E0B;
+  }
+
+  :root[data-theme="light"] {
+    --bg-app: #F8FAFC;
+    --bg-panel: #FFFFFF;
+    --bg-card: #F1F5F9;
+    --bg-elevated: #E2E8F0;
+    --text-primary: #0F172A;
+    --text-muted: #475569;
+    --text-subtle: #64748B;
+    --border-subtle: #CBD5E1;
+    --border-strong: #94A3B8;
+    --bull: #059669;
+    --bear: #E11D48;
+    --warn: #D97706;
+  }
+
+  :root[data-theme="tg-day"] {
+    --bg-app: #EEF2F7;
+    --bg-panel: #FFFFFF;
+    --bg-card: #F5F7FA;
+    --bg-elevated: #E4EAF2;
+    --text-primary: #111827;
+    --text-muted: #4B5563;
+    --text-subtle: #6B7280;
+    --border-subtle: #D1D9E6;
+    --border-strong: #B4C1D4;
+    --bull: #059669;
+    --bear: #DC2626;
+    --warn: #B45309;
+  }
+
+  :root[data-accent="violet"] {
+    --accent: #7C5CFF;
+    --accent-soft: rgba(124, 92, 255, 0.18);
+    --accent-text: #C4B5FD;
+  }
+  :root[data-theme="light"][data-accent="violet"],
+  :root[data-theme="tg-day"][data-accent="violet"] {
+    --accent-text: #5B21B6;
+  }
+
+  :root[data-accent="emerald"] {
+    --accent: #10B981;
+    --accent-soft: rgba(16, 185, 129, 0.18);
+    --accent-text: #6EE7B7;
+  }
+  :root[data-theme="light"][data-accent="emerald"],
+  :root[data-theme="tg-day"][data-accent="emerald"] {
+    --accent-text: #047857;
+  }
+
+  :root[data-accent="ocean"] {
+    --accent: #0EA5E9;
+    --accent-soft: rgba(14, 165, 233, 0.18);
+    --accent-text: #7DD3FC;
+  }
+  :root[data-theme="light"][data-accent="ocean"],
+  :root[data-theme="tg-day"][data-accent="ocean"] {
+    --accent-text: #0369A1;
   }
 
   html,
   body {
     font-family: var(--font-sans);
-    background-color: var(--brigg-bg);
-    color: #E5E7EB;
-    color-scheme: dark;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -33,7 +142,160 @@
   }
 }
 
-/* Custom color overrides applied only when user customizes theme colors in Settings */
+/* Subtle Telegram-inspired geometric lattice backdrop (strictly <= 0.06 opacity, omitted from chart canvas) */
+.bg-subtle-pattern {
+  position: relative;
+}
+.bg-subtle-pattern::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--pattern-opacity, 0);
+  background-image:
+    radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0),
+    radial-gradient(circle at 13px 13px, var(--accent) 0.8px, transparent 0);
+  background-size: 24px 24px;
+  z-index: 0;
+}
+.brigg-chart-canvas::before {
+  display: none !important;
+}
+
+/* Unified semantic theme mapping across terminal panes */
+:root[data-theme] .bg-\[\#07080C\],
+:root[data-theme] .bg-\[\#08090D\],
+:root[data-theme] .bg-\[\#090B10\],
+:root[data-theme] .bg-\[\#0A0C12\] {
+  background-color: var(--bg-app);
+}
+:root[data-theme] .bg-\[\#0C0E14\] {
+  background-color: var(--bg-panel);
+}
+:root[data-theme] .bg-\[\#12151E\],
+:root[data-theme] .bg-\[\#141824\] {
+  background-color: var(--bg-card);
+}
+:root[data-theme] .bg-\[\#171B26\],
+:root[data-theme] .bg-\[\#171B2A\],
+:root[data-theme] .bg-\[\#1D2230\],
+:root[data-theme] .bg-\[\#1A1E2B\],
+:root[data-theme] .bg-\[\#1A1F2E\] {
+  background-color: var(--bg-elevated);
+}
+:root[data-theme] .hover\:bg-\[\#141824\]:hover,
+:root[data-theme] .hover\:bg-\[\#171B26\]:hover,
+:root[data-theme] .hover\:bg-\[\#1B202E\]:hover,
+:root[data-theme] .hover\:bg-\[\#191E2C\]:hover,
+:root[data-theme] .hover\:bg-\[\#1A1F2E\]:hover,
+:root[data-theme] .hover\:bg-\[\#23293A\]:hover {
+  background-color: var(--bg-elevated);
+}
+
+:root[data-theme] .border-\[\#1E2330\] {
+  border-color: var(--border-subtle);
+}
+:root[data-theme] .border-\[\#282F42\],
+:root[data-theme] .border-\[\#2C3448\] {
+  border-color: var(--border-strong);
+}
+:root[data-theme] .divide-\[\#1E2330\] > :not(:last-child),
+:root[data-theme] .divide-\[\#1E2330\]\/70 > :not(:last-child),
+:root[data-theme] .divide-\[\#1E2330\]\/60 > :not(:last-child) {
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme] .text-slate-100,
+:root[data-theme] .text-slate-200 {
+  color: var(--text-primary);
+}
+:root[data-theme] .text-slate-300,
+:root[data-theme] .text-slate-400,
+:root[data-theme] .text-slate-500 {
+  color: var(--text-muted);
+}
+
+:root[data-theme] .text-\[\#9D7BFF\],
+:root[data-theme] .text-\[\#C4B5FD\] {
+  color: var(--accent-text);
+}
+:root[data-theme] .bg-\[\#7C5CFF\] {
+  background-color: var(--accent);
+}
+:root[data-theme] .border-\[\#7C5CFF\],
+:root[data-theme] .focus\:border-\[\#7C5CFF\]:focus {
+  border-color: var(--accent);
+}
+
+:root[data-theme] .text-\[\#00E599\] {
+  color: var(--bull);
+}
+:root[data-theme] .bg-\[\#00E599\] {
+  background-color: var(--bull);
+}
+:root[data-theme] .text-\[\#FF4D6A\],
+:root[data-theme] .text-\[\#FF8599\] {
+  color: var(--bear);
+}
+:root[data-theme] .bg-\[\#FF4D6A\] {
+  background-color: var(--bear);
+}
+
+/* Light & TG-Day legibility tuning so pastel dark-mode tokens stay >= 4.5:1 */
+:root[data-theme="light"] .bg-\[\#08090D\]\/80,
+:root[data-theme="light"] .bg-\[\#0C0E14\]\/90,
+:root[data-theme="light"] .bg-\[\#0C0E14\]\/95,
+:root[data-theme="tg-day"] .bg-\[\#08090D\]\/80,
+:root[data-theme="tg-day"] .bg-\[\#0C0E14\]\/90,
+:root[data-theme="tg-day"] .bg-\[\#0C0E14\]\/95 {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+:root[data-theme="light"] .text-amber-300,
+:root[data-theme="light"] .text-amber-200,
+:root[data-theme="tg-day"] .text-amber-300,
+:root[data-theme="tg-day"] .text-amber-200 {
+  color: #B45309;
+}
+:root[data-theme="light"] .text-cyan-300,
+:root[data-theme="light"] .text-sky-300,
+:root[data-theme="tg-day"] .text-cyan-300,
+:root[data-theme="tg-day"] .text-sky-300 {
+  color: #0369A1;
+}
+:root[data-theme="light"] .text-emerald-300,
+:root[data-theme="tg-day"] .text-emerald-300 {
+  color: #047857;
+}
+:root[data-theme="light"] .text-rose-200,
+:root[data-theme="light"] .text-rose-300,
+:root[data-theme="tg-day"] .text-rose-200,
+:root[data-theme="tg-day"] .text-rose-300 {
+  color: #BE123C;
+}
+:root[data-theme="light"] .text-orange-300,
+:root[data-theme="tg-day"] .text-orange-300 {
+  color: #C2410C;
+}
+:root[data-theme="light"] .text-purple-300,
+:root[data-theme="tg-day"] .text-purple-300 {
+  color: #6D28D9;
+}
+:root[data-theme="light"] .hover\:text-white:hover,
+:root[data-theme="tg-day"] .hover\:text-white:hover {
+  color: var(--text-primary);
+}
+:root[data-theme="light"] .bg-\[\#7C5CFF\].text-white:hover,
+:root[data-theme="tg-day"] .bg-\[\#7C5CFF\].text-white:hover {
+  color: #FFFFFF;
+}
+:root[data-theme="light"] .border-white\/10,
+:root[data-theme="light"] .border-white\/15,
+:root[data-theme="tg-day"] .border-white\/10,
+:root[data-theme="tg-day"] .border-white\/15 {
+  border-color: var(--border-subtle);
+}
+
+/* Explicit custom palette overrides (highest precedence when user applies custom hex pickers) */
 html[data-brigg-custom-theme="true"] .bg-\[\#07080C\],
 html[data-brigg-custom-theme="true"] .bg-\[\#08090D\] {
   background-color: var(--brigg-bg) !important;
@@ -67,7 +329,7 @@ html[data-brigg-custom-theme="true"] .bg-\[\#FF4D6A\] {
 @keyframes tickFlashUp {
   0% {
     background-color: rgba(0, 229, 153, 0.22);
-    color: #00E599;
+    color: var(--bull);
   }
   100% {
     background-color: transparent;
@@ -77,7 +339,7 @@ html[data-brigg-custom-theme="true"] .bg-\[\#FF4D6A\] {
 @keyframes tickFlashDown {
   0% {
     background-color: rgba(255, 77, 106, 0.22);
-    color: #FF4D6A;
+    color: var(--bear);
   }
   100% {
     background-color: transparent;
@@ -92,7 +354,6 @@ html[data-brigg-custom-theme="true"] .bg-\[\#FF4D6A\] {
   animation: tickFlashDown 0.65s ease-out;
 }
 
-/* Animated lightning & live energy border glow for Pump & Dump probability cards */
 @keyframes lightningFlicker {
   0%, 100% {
     opacity: 0.9;
@@ -194,18 +455,18 @@ html[data-brigg-custom-theme="true"] .bg-\[\#FF4D6A\] {
   background: linear-gradient(90deg, transparent, rgba(255, 77, 106, 0.14), transparent);
 }
 
-/* Crisp obsidian scrollbars matching Padre terminal panes */
+/* Crisp scrollbars adapting to active theme */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--brigg-bg);
+  background: var(--bg-app);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--brigg-border);
+  background: var(--border-subtle);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2D3548;
+  background: var(--border-strong);
 }

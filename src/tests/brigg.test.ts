@@ -47,13 +47,27 @@ import {
 } from '../shared/chartHelpers.ts';
 import { LAYOUT_PRESETS, sanitizeLayoutState } from '../shared/layoutConfig.ts';
 import {
+  ACCENT_SWATCH_METAS,
   APP_THEME_PRESETS,
+  DEFAULT_APPEARANCE_SETTINGS,
   DEFAULT_TERMINAL_COLORS,
   findMatchingThemePresetId,
+  getChartPaletteForTheme,
   isDefaultThemeColors,
   resetDefaultThemeColors,
+  sanitizeAppearanceSettings,
   sanitizeThemeColors,
+  THEME_MODE_METAS,
 } from '../shared/themeConfig.ts';
+import {
+  assessSlippageRisk,
+  computeOrderTicketEstimate,
+  DEFAULT_CHART_MARKER_SETTINGS,
+  DEFAULT_EXECUTION_SETTINGS,
+  extractSolanaCaFromInput,
+  filterAndShiftTradeMarkers,
+  sanitizeExecutionSettings,
+} from '../shared/executionConfig.ts';
 import {
   addCustomGlossaryTerm,
   BRIGG_TERMINOLOGY,
@@ -1725,6 +1739,113 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
 
     const afterRemove = removeWatchlistItem(updated, '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU');
     expect(afterRemove.map((i) => i.symbol)).toEqual(['BONK']);
+  });
+
+  it('sanitizes Telegram-style Appearance themes, accents, font scale, and pattern opacity cap (<= 0.06)', () => {
+    expect(THEME_MODE_METAS.map((m) => m.id)).toEqual(['light', 'tg-day', 'tg-night', 'dark', 'amoled']);
+    expect(ACCENT_SWATCH_METAS.map((a) => a.id)).toEqual(['violet', 'emerald', 'ocean']);
+
+    const sanitized = sanitizeAppearanceSettings({
+      theme: 'amoled',
+      accent: 'ocean',
+      fontScale: 2.5,
+      patternEnabled: true,
+      patternOpacity: 0.42,
+    });
+    expect(sanitized.theme).toBe('amoled');
+    expect(sanitized.accent).toBe('ocean');
+    expect(sanitized.fontScale).toBe(1.2);
+    expect(sanitized.patternEnabled).toBe(true);
+    expect(sanitized.patternOpacity).toBe(0.06);
+
+    const lowSanitized = sanitizeAppearanceSettings({
+      theme: 'unknown',
+      accent: 'unknown',
+      fontScale: 0.2,
+      patternOpacity: -1,
+    });
+    expect(lowSanitized.theme).toBe(DEFAULT_APPEARANCE_SETTINGS.theme);
+    expect(lowSanitized.accent).toBe(DEFAULT_APPEARANCE_SETTINGS.accent);
+    expect(lowSanitized.fontScale).toBe(0.85);
+    expect(lowSanitized.patternOpacity).toBe(0);
+
+    const lightPalette = getChartPaletteForTheme({ ...DEFAULT_APPEARANCE_SETTINGS, theme: 'light', accent: 'emerald' });
+    expect(lightPalette.isDark).toBe(false);
+    expect(lightPalette.background).toBe('#FFFFFF');
+
+    const amoledPalette = getChartPaletteForTheme({ ...DEFAULT_APPEARANCE_SETTINGS, theme: 'amoled' });
+    expect(amoledPalette.isDark).toBe(true);
+    expect(amoledPalette.background).toBe('#000000');
+  });
+
+  it('auto-detects Solana Contract Addresses from clipboard text and DEX URLs', () => {
+    const bonk = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+    expect(extractSolanaCaFromInput(bonk)).toBe(bonk);
+    expect(extractSolanaCaFromInput(`https://dexscreener.com/solana/${bonk}`)).toBe(bonk);
+    expect(extractSolanaCaFromInput(`https://pump.fun/coin/${bonk}?ref=brigg`)).toBe(bonk);
+    expect(extractSolanaCaFromInput('BONK')).toBeNull();
+    expect(extractSolanaCaFromInput('')).toBeNull();
+  });
+
+  it('evaluates Fast Execution slippage warnings and Order Ticket estimates across Market, Limit, Dip, and DCA', () => {
+    expect(assessSlippageRisk(100).level).toBe('NORMAL');
+    expect(assessSlippageRisk(500).level).toBe('HIGH');
+    expect(assessSlippageRisk(500).warning).toBeDefined();
+    expect(assessSlippageRisk(2000).level).toBe('EXTREME');
+
+    const clamped = sanitizeExecutionSettings({
+      slippageBps: 99999,
+      dcaSlices: 1,
+      positionSizeUsd: 1_000_000,
+    });
+    expect(clamped.slippageBps).toBe(5000);
+    expect(clamped.dcaSlices).toBe(2);
+    expect(clamped.positionSizeUsd).toBe(250_000);
+
+    const dipEst = computeOrderTicketEstimate({
+      settings: { ...DEFAULT_EXECUTION_SETTINGS, activeOrderType: 'BUY_THE_DIP', dipTriggerPct: 10, infernoMode: true },
+      side: 'BUY',
+      spotPriceUsd: 1.0,
+      liquidityUsd: 100_000,
+    });
+    expect(dipEst.triggerPriceUsd).toBeCloseTo(0.9, 4);
+    expect(dipEst.priorityFeeSol).toBeGreaterThan(0.005);
+
+    const dcaEst = computeOrderTicketEstimate({
+      settings: { ...DEFAULT_EXECUTION_SETTINGS, activeOrderType: 'DCA_TWAP', positionSizeUsd: 2000, dcaSlices: 4 },
+      side: 'BUY',
+      spotPriceUsd: 1.0,
+      liquidityUsd: 100_000,
+    });
+    expect(dcaEst.perSliceUsd).toBe(500);
+  });
+
+  it('filters and shifts Trade & KOL chart markers cleanly without mutating timestamps out of range', () => {
+    const markers = [
+      { id: '1', time: 1_700_000_600, price: 1, category: 'DEV' as const, side: 'BUY' as const, label: 'DEV', amount_usd: 500, wallet_short: 'Dev' },
+      { id: '2', time: 1_700_001_200, price: 1.1, category: 'KOL' as const, side: 'BUY' as const, label: 'KOL', amount_usd: 1500, wallet_short: 'Kol' },
+      { id: '3', time: 1_700_001_800, price: 1.2, category: 'PERSONAL' as const, side: 'SELL' as const, label: 'YOU', amount_usd: 800, wallet_short: 'You' },
+      { id: '4', time: 1_700_002_400, price: 1.3, category: 'BOT' as const, side: 'BUY' as const, label: 'BOT', amount_usd: 300, wallet_short: 'Bot' },
+    ];
+
+    const filtered = filterAndShiftTradeMarkers({
+      markers,
+      settings: {
+        ...DEFAULT_CHART_MARKER_SETTINGS,
+        showDev: false,
+        showBot: false,
+        size: 'LG',
+        xShiftBars: 2,
+      },
+      stepSec: 300,
+      minTime: 1_700_000_000,
+      maxTime: 1_700_002_400,
+    });
+
+    expect(filtered.map((m) => m.category)).toEqual(['KOL', 'PERSONAL']);
+    expect(filtered[0].markerSize).toBe(3);
+    expect(filtered[0].shiftedTime).toBe(1_700_001_800);
+    expect(filtered[1].shiftedTime).toBe(1_700_002_400);
   });
 });
 

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, BrainCircuit, Search, Settings, ShieldAlert } from 'lucide-react';
+import { Bell, BrainCircuit, Check, Moon, Palette, Search, Settings, ShieldAlert, Sun } from 'lucide-react';
+import { extractSolanaCaFromInput } from '../shared/executionConfig';
+import { getThemeModeMeta, THEME_MODE_METAS, type ThemeMode } from '../shared/themeConfig';
 import type { BriggMode, Horizon } from '../shared/types';
 
 interface TopBarProps {
@@ -16,6 +18,8 @@ interface TopBarProps {
   onOpenSettings: () => void;
   dataStatus: string;
   streaming: boolean;
+  themeMode?: ThemeMode;
+  onCycleThemeMode?: () => void;
 }
 
 const HORIZONS: Horizon[] = ['4M', '15M', '1H', '4H', '24H'];
@@ -34,9 +38,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSettings,
   dataStatus,
   streaming,
+  themeMode = 'dark',
+  onCycleThemeMode,
 }) => {
   const [searchInput, setSearchInput] = useState('');
+  const [detectedCaBadge, setDetectedCaBadge] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoLoadedCaRef = useRef<string>('');
+  const badgeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -46,17 +55,52 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+    };
   }, []);
+
+  const triggerCaAutoLoad = (rawValue: string) => {
+    const ca = extractSolanaCaFromInput(rawValue);
+    if (ca && ca !== lastAutoLoadedCaRef.current) {
+      lastAutoLoadedCaRef.current = ca;
+      setSearchInput(ca);
+      setDetectedCaBadge(true);
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+      badgeTimerRef.current = window.setTimeout(() => setDetectedCaBadge(false), 2200);
+      onTokenSearch(ca);
+      return true;
+    }
+    return false;
+  };
+
+  const handleInputChange = (val: string) => {
+    setSearchInput(val);
+    triggerCaAutoLoad(val);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData('text') || '';
+    if (pasted && triggerCaAutoLoad(pasted)) {
+      e.preventDefault();
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchInput.trim()) {
-      onTokenSearch(searchInput.trim());
+      const ca = extractSolanaCaFromInput(searchInput);
+      onTokenSearch(ca || searchInput.trim());
     }
   };
 
   const totalNotificationCount = unreadAlertsCount + activeBuyBarCount;
+  const activeThemeMeta = getThemeModeMeta(themeMode);
+  const nextThemeMeta =
+    THEME_MODE_METAS[
+      (THEME_MODE_METAS.findIndex((m) => m.id === themeMode) + 1) % THEME_MODE_METAS.length
+    ];
 
   return (
     <header className="h-12 border-b border-[#1E2330] bg-[#0C0E14] px-3 flex items-center justify-between gap-3 shrink-0">
@@ -76,9 +120,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="flex flex-col leading-none">
             <span className="font-display text-sm font-bold tracking-tight text-slate-100">
               Brigg<span className="text-[#9D7BFF]">.AI</span>
-            </span>
-            <span className="text-[9px] font-mono text-slate-400 tracking-tight mt-0.5">
-              Powered by <span className="text-[#C4B5FD]">KendriBanks™</span>
             </span>
           </div>
         </button>
@@ -110,7 +151,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </nav>
       </div>
 
-      {/* Controls: Search, Chain, Mode, Horizon */}
+      {/* Controls: Search with CA Auto-Detect, Chain, Mode, Horizon */}
       <div className="flex items-center gap-2 flex-1 justify-center max-w-4xl min-w-0">
         <form onSubmit={handleSubmit} className="relative flex-1 max-w-md min-w-[160px]">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -118,10 +159,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             ref={inputRef}
             type="text"
             value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
+            onChange={(e) => handleInputChange(e.target.value)}
+            onPaste={handlePaste}
             placeholder="Search token or paste Solana CA... (/)"
-            className="w-full bg-[#07080C] border border-[#1E2330] rounded-sm pl-8 pr-16 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#7C5CFF] font-mono"
+            className="w-full bg-[#07080C] border border-[#1E2330] rounded-sm pl-8 pr-20 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#7C5CFF] font-mono"
           />
+          {detectedCaBadge && (
+            <span className="absolute right-10 top-1/2 -translate-y-1/2 inline-flex items-center gap-0.5 text-[9px] font-mono font-semibold text-[#00E599] pointer-events-none">
+              <Check className="w-2.5 h-2.5" />
+              CA
+            </span>
+          )}
           <button
             type="submit"
             className="absolute right-1 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#171B26] hover:bg-[#23293A] text-[#C4B5FD] border border-[#282F42] rounded-sm transition-colors"
@@ -181,7 +229,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Compact Right Actions (Layout & Notification Controls moved into Settings Bar to save space) */}
+      {/* Compact Right Actions */}
       <div className="flex items-center gap-1.5 shrink-0">
         <span
           className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-300 px-2 py-1 border border-[#1E2330] rounded-sm bg-[#07080C] whitespace-nowrap"
@@ -194,6 +242,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="text-slate-500">·</span>
           <span>{dataStatus}</span>
         </span>
+
+        {onCycleThemeMode && (
+          <button
+            type="button"
+            onClick={onCycleThemeMode}
+            className="px-2 py-1 text-xs font-medium text-slate-300 hover:text-white bg-[#12151E] border border-[#1E2330] hover:border-[#2C3448] rounded-sm flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            title={`Theme: ${activeThemeMeta.label} — Click to switch to ${nextThemeMeta.label}`}
+            aria-label={`Switch theme (current ${activeThemeMeta.label})`}
+          >
+            {activeThemeMeta.isDark ? (
+              <Moon className="w-3.5 h-3.5 text-[#9D7BFF]" />
+            ) : (
+              <Sun className="w-3.5 h-3.5 text-amber-400" />
+            )}
+            <span className="hidden 2xl:inline text-[11px] font-mono">{activeThemeMeta.shortLabel}</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -215,10 +280,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={onOpenSettings}
           className="px-2 py-1 text-xs font-medium text-slate-300 hover:text-white bg-[#12151E] border border-[#1E2330] hover:border-[#2C3448] rounded-sm flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
-          aria-label="Open Settings Bar (Layout, Notifications, Telemetry)"
-          title="Settings Bar: Layout, Notifications & System"
+          aria-label="Open Settings Bar (Appearance, Layout, Notifications, Telemetry)"
+          title="Settings: Appearance, Layout, Signal Engine & Diagnostics"
         >
-          <Settings className="w-3.5 h-3.5 text-[#9D7BFF]" />
+          <Palette className="w-3.5 h-3.5 text-[#9D7BFF] sm:hidden" />
+          <Settings className="w-3.5 h-3.5 text-[#9D7BFF] hidden sm:inline" />
           <span className="hidden lg:inline">Settings</span>
         </button>
       </div>

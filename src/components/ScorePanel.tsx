@@ -9,13 +9,17 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import type { ExecutionSettings, StagedOrderItem } from '../shared/executionConfig';
 import type { LiveSignalSettings } from '../shared/terminalSettings';
 import type { BriggMode, BriggScorePanelData, HumanOverrideRecord, LiveSignalState } from '../shared/types';
+import { ExecutionTicket } from './ExecutionTicket';
 
 interface ScorePanelProps {
   panel: BriggScorePanelData;
   buys5m: number;
   sells5m: number;
+  spotPriceUsd: number;
+  liquidityUsd: number;
   onRecordPrediction: () => Promise<void>;
   onSubmitOverride: (decision: HumanOverrideRecord['user_decision'], reason: string) => Promise<void>;
   recording: boolean;
@@ -24,6 +28,11 @@ interface ScorePanelProps {
   onSwitchMode?: (m: BriggMode) => void;
   liveSignal?: LiveSignalState;
   liveSignalSettings: LiveSignalSettings;
+  executionSettings: ExecutionSettings;
+  onChangeExecutionSettings: (next: ExecutionSettings) => void;
+  stagedOrders: StagedOrderItem[];
+  onStageOrder: (order: StagedOrderItem) => void;
+  onRemoveStagedOrder: (id: string) => void;
 }
 
 function formatSignalTime(ms: number): string {
@@ -35,6 +44,8 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
   panel,
   buys5m,
   sells5m,
+  spotPriceUsd,
+  liquidityUsd,
   onRecordPrediction,
   onSubmitOverride,
   recording,
@@ -43,6 +54,11 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
   onSwitchMode,
   liveSignal,
   liveSignalSettings,
+  executionSettings,
+  onChangeExecutionSettings,
+  stagedOrders,
+  onStageOrder,
+  onRemoveStagedOrder,
 }) => {
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [expandAnalysis, setExpandAnalysis] = useState(false);
@@ -194,6 +210,19 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
           <span className="font-mono text-[#C4B5FD] font-medium">{panel.market_regime}</span>
         </div>
       </div>
+
+      {/* Padre-Style Fast Execution Controls & Order Ticket */}
+      <ExecutionTicket
+        address={panel.token_address}
+        symbol={panel.symbol}
+        spotPriceUsd={spotPriceUsd}
+        liquidityUsd={liquidityUsd}
+        settings={executionSettings}
+        onChangeSettings={onChangeExecutionSettings}
+        stagedOrders={stagedOrders}
+        onStageOrder={onStageOrder}
+        onRemoveStagedOrder={onRemoveStagedOrder}
+      />
 
       {/* Decision-Flow Live Signal & Pre-Dump Risk Card */}
       <div className="px-3.5 py-2.5 border-b border-[#1E2330] space-y-2">

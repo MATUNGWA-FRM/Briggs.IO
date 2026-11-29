@@ -374,6 +374,32 @@ export function createApiRouter(): Router {
             );
             const liveSig = full.score_panel.live_signal;
             const disc = full.score_panel.discovery;
+            const lifecycleStage: ScannerTokenSummary['lifecycle_stage'] =
+              full.forensics.migration_status === 'MIGRATED'
+                ? 'MIGRATED'
+                : full.forensics.age_minutes <= 60
+                ? 'NEW'
+                : 'ALMOST_BONDED';
+            const bondingProgressPct =
+              lifecycleStage === 'MIGRATED'
+                ? 100
+                : Math.max(
+                    18,
+                    Math.min(
+                      97,
+                      Math.round((full.forensics.market_cap_usd / 69_000) * 100)
+                    )
+                  );
+            const activeTraders1h =
+              (full.volume.windows.find((w) => w.timeframe === '1H')?.unique_traders ?? 18);
+            const viewerCount = Math.max(
+              8,
+              Math.round(activeTraders1h * 0.45 + full.social.social_momentum_score * 0.6)
+            );
+            const watcherCount = Math.max(
+              4,
+              Math.round(full.holders.holder_count * 0.04 + full.social.community_activity_score * 0.3)
+            );
             return {
               address: full.forensics.address,
               symbol: full.forensics.symbol,
@@ -392,6 +418,10 @@ export function createApiRouter(): Router {
               insider_exposure: full.holders.insider_analysis.exposure_score,
               bundle_pct: full.holders.bundle_analysis.combined_supply_pct,
               migration_status: full.forensics.migration_status,
+              lifecycle_stage: lifecycleStage,
+              bonding_progress_pct: bondingProgressPct,
+              viewer_count: viewerCount,
+              watcher_count: watcherCount,
               social_momentum: full.social.social_momentum_score,
               holder_growth_1h_pct: full.holders.holder_growth_1h_pct,
               opportunity_score: full.score_panel.opportunity_score,

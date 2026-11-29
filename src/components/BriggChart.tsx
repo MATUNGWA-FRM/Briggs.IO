@@ -15,10 +15,10 @@ import {
   type Time,
 } from 'lightweight-charts';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   Bookmark,
   ChevronDown,
-  Crosshair,
   Eye,
   EyeOff,
   LocateFixed,
@@ -30,9 +30,11 @@ import {
   Pencil,
   Percent,
   Play,
+  RotateCcw,
   Ruler,
   SkipForward,
   SlidersHorizontal,
+  Tag,
   Trash2,
   TrendingUp,
   Undo2,
@@ -48,6 +50,11 @@ import {
   type ChartYAxisMode,
 } from '../shared/chartHelpers';
 import {
+  DEFAULT_CHART_MARKER_SETTINGS,
+  filterAndShiftTradeMarkers,
+  type StagedOrderItem,
+} from '../shared/executionConfig';
+import {
   DEFAULT_CHART_AI_OVERLAY_SETTINGS,
   DEFAULT_CHART_INDICATOR_STATES,
   DEFAULT_LIVE_SIGNAL_SETTINGS,
@@ -56,7 +63,19 @@ import {
   type IndicatorDisplayState,
   type LiveSignalSettings,
 } from '../shared/terminalSettings';
-import type { ChartIntelligence, ChartTimeframe, LiveMarketTick, LiveSignalState } from '../shared/types';
+import {
+  DEFAULT_APPEARANCE_SETTINGS,
+  getChartPaletteForTheme,
+  type ChartThemePalette,
+} from '../shared/themeConfig';
+import type {
+  ChartIntelligence,
+  ChartMarkerSettings,
+  ChartTimeframe,
+  ChartTradeMarker,
+  LiveMarketTick,
+  LiveSignalState,
+} from '../shared/types';
 
 export type ChartVisualType = 'CANDLE' | 'LINE' | 'AREA';
 
@@ -79,6 +98,10 @@ interface BriggChartProps {
   onChangeAiOverlay?: (next: ChartAiOverlaySettings) => void;
   indicatorStates?: ChartIndicatorStates;
   onChangeIndicatorStates?: (next: ChartIndicatorStates) => void;
+  chartPalette?: ChartThemePalette;
+  markerSettings?: ChartMarkerSettings;
+  onChangeMarkerSettings?: (next: ChartMarkerSettings) => void;
+  stagedOrders?: StagedOrderItem[];
 }
 
 const TIMEFRAMES: ChartTimeframe[] = ['1S', '1M', '5M', '15M', '1H', '4H', '24H'];
@@ -214,7 +237,15 @@ export const BriggChart: React.FC<BriggChartProps> = ({
   onChangeAiOverlay,
   indicatorStates: propIndicatorStates,
   onChangeIndicatorStates,
+  chartPalette: propChartPalette,
+  markerSettings: propMarkerSettings,
+  onChangeMarkerSettings,
+  stagedOrders = [],
 }) => {
+  const chartPalette = propChartPalette ?? getChartPaletteForTheme(DEFAULT_APPEARANCE_SETTINGS);
+  const chartPaletteRef = useRef<ChartThemePalette>(chartPalette);
+  chartPaletteRef.current = chartPalette;
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick' | 'Line' | 'Area'> | null>(null);
@@ -224,10 +255,13 @@ export const BriggChart: React.FC<BriggChartProps> = ({
   const vwapSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const objectsMenuRef = useRef<HTMLDivElement | null>(null);
   const aiOverlayMenuRef = useRef<HTMLDivElement | null>(null);
+  const markersMenuRef = useRef<HTMLDivElement | null>(null);
 
   const userPriceLinesRef = useRef<IPriceLine[]>([]);
   const signalPriceLinesRef = useRef<IPriceLine[]>([]);
   const srPriceLinesRef = useRef<IPriceLine[]>([]);
+  const kolPriceLinesRef = useRef<IPriceLine[]>([]);
+  const stagedOrderPriceLinesRef = useRef<IPriceLine[]>([]);
   const userLineSeriesRef = useRef<ISeriesApi<'Line'>[]>([]);
   const markerPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
 
@@ -283,7 +317,20 @@ export const BriggChart: React.FC<BriggChartProps> = ({
   const showMacdExpanded = activeIndicators.macd === 'EXPANDED';
   const showSignals = activeIndicators.pd !== 'OFF';
 
+  const [localMarkerSettings, setLocalMarkerSettings] = useState<ChartMarkerSettings>(
+    DEFAULT_CHART_MARKER_SETTINGS
+  );
+  const activeMarkerSettings = propMarkerSettings ?? localMarkerSettings;
+  const updateMarkerSettings = (next: ChartMarkerSettings) => {
+    if (onChangeMarkerSettings) {
+      onChangeMarkerSettings(next);
+    } else {
+      setLocalMarkerSettings(next);
+    }
+  };
+
   const [aiOverlayOpen, setAiOverlayOpen] = useState(false);
+  const [markersMenuOpen, setMarkersMenuOpen] = useState(false);
   const [analysisExpanded, setAnalysisExpanded] = useState(false);
   const [signalPopoverOpen, setSignalPopoverOpen] = useState(false);
 
@@ -336,9 +383,9 @@ export const BriggChart: React.FC<BriggChartProps> = ({
     saveDrawings(address, drawings);
   }, [address, drawings]);
 
-  // Close collapsible Objects or AI Overlay panel on outside click
+  // Close collapsible Objects, AI Overlay, or Markers panel on outside click
   useEffect(() => {
-    if (!objectsMenuOpen && !aiOverlayOpen) return;
+    if (!objectsMenuOpen && !aiOverlayOpen && !markersMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (objectsMenuRef.current && !objectsMenuRef.current.contains(e.target as Node)) {
         setObjectsMenuOpen(false);
@@ -346,10 +393,13 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       if (aiOverlayMenuRef.current && !aiOverlayMenuRef.current.contains(e.target as Node)) {
         setAiOverlayOpen(false);
       }
+      if (markersMenuRef.current && !markersMenuRef.current.contains(e.target as Node)) {
+        setMarkersMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [objectsMenuOpen, aiOverlayOpen]);
+  }, [objectsMenuOpen, aiOverlayOpen, markersMenuOpen]);
 
   // Escape cancels pending 2-point anchor, closes menus, or exits fullscreen
   useEffect(() => {
@@ -359,9 +409,10 @@ export const BriggChart: React.FC<BriggChartProps> = ({
           setPendingAnchor(null);
           setHoverAnchor(null);
           setActiveTool('CURSOR');
-        } else if (objectsMenuOpen || aiOverlayOpen) {
+        } else if (objectsMenuOpen || aiOverlayOpen || markersMenuOpen) {
           setObjectsMenuOpen(false);
           setAiOverlayOpen(false);
+          setMarkersMenuOpen(false);
         } else if (isFullscreen) {
           setIsFullscreen(false);
         }
@@ -369,7 +420,7 @@ export const BriggChart: React.FC<BriggChartProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [objectsMenuOpen, aiOverlayOpen, isFullscreen]);
+  }, [objectsMenuOpen, aiOverlayOpen, markersMenuOpen, isFullscreen]);
 
   const lastInitial = chart.candles[chart.candles.length - 1];
   const [hudBar, setHudBar] = useState<BarState | null>(
@@ -517,10 +568,12 @@ export const BriggChart: React.FC<BriggChartProps> = ({
     const mode = activeYModeRef.current;
     const latest = chart.candles[chart.candles.length - 1];
 
+    const pal = chartPaletteRef.current;
+
     const instance = createChart(el, {
       layout: {
-        background: { type: ColorType.Solid, color: '#08090D' },
-        textColor: '#8B93A7',
+        background: { type: ColorType.Solid, color: pal.background },
+        textColor: pal.textColor,
         fontFamily: '"JetBrains Mono", monospace',
         fontSize: 11,
       },
@@ -528,21 +581,21 @@ export const BriggChart: React.FC<BriggChartProps> = ({
         priceFormatter: (p: number) => formatChartValue(p, mode),
       },
       grid: {
-        vertLines: { color: 'rgba(255, 255, 255, 0.035)' },
-        horzLines: { color: 'rgba(255, 255, 255, 0.035)' },
+        vertLines: { color: pal.gridColor },
+        horzLines: { color: pal.gridColor },
       },
       width: el.clientWidth || 640,
       height: effectiveHeight,
       crosshair: {
-        vertLine: { color: 'rgba(124, 92, 255, 0.45)', labelBackgroundColor: '#1E2330' },
-        horzLine: { color: 'rgba(124, 92, 255, 0.45)', labelBackgroundColor: '#1E2330' },
+        vertLine: { color: pal.accentColor, labelBackgroundColor: pal.crosshairBg },
+        horzLine: { color: pal.accentColor, labelBackgroundColor: pal.crosshairBg },
       },
       rightPriceScale: {
-        borderColor: '#1E2330',
+        borderColor: pal.borderColor,
         scaleMargins: { top: 0.1, bottom: showVolume ? 0.22 : 0.08 },
       },
       timeScale: {
-        borderColor: '#1E2330',
+        borderColor: pal.borderColor,
         timeVisible: true,
         secondsVisible: timeframe === '1S' || timeframe === '1M' || timeframe === '5M',
         rightOffset: 8,
@@ -568,7 +621,7 @@ export const BriggChart: React.FC<BriggChartProps> = ({
     let mainSeries: ISeriesApi<'Candlestick' | 'Line' | 'Area'>;
     if (vType === 'LINE') {
       const s = instance.addSeries(LineSeries, {
-        color: '#00E599',
+        color: pal.bullColor,
         lineWidth: 2,
         priceFormat: { type: 'price', precision, minMove },
       });
@@ -576,8 +629,8 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       mainSeries = s as ISeriesApi<'Candlestick' | 'Line' | 'Area'>;
     } else if (vType === 'AREA') {
       const s = instance.addSeries(AreaSeries, {
-        lineColor: '#7C5CFF',
-        topColor: 'rgba(124, 92, 255, 0.32)',
+        lineColor: pal.accentColor,
+        topColor: 'rgba(124, 92, 255, 0.30)',
         bottomColor: 'rgba(124, 92, 255, 0.02)',
         lineWidth: 2,
         priceFormat: { type: 'price', precision, minMove },
@@ -586,11 +639,11 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       mainSeries = s as ISeriesApi<'Candlestick' | 'Line' | 'Area'>;
     } else {
       const s = instance.addSeries(CandlestickSeries, {
-        upColor: '#00E599',
-        downColor: '#FF4D6A',
+        upColor: pal.bullColor,
+        downColor: pal.bearColor,
         borderVisible: false,
-        wickUpColor: '#00E599',
-        wickDownColor: '#FF4D6A',
+        wickUpColor: pal.bullColor,
+        wickDownColor: pal.bearColor,
         priceFormat: { type: 'price', precision, minMove },
       });
       s.setData(
@@ -869,6 +922,8 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       userPriceLinesRef.current = [];
       signalPriceLinesRef.current = [];
       srPriceLinesRef.current = [];
+      kolPriceLinesRef.current = [];
+      stagedOrderPriceLinesRef.current = [];
       userLineSeriesRef.current = [];
       markerPluginRef.current = null;
       instance.remove();
@@ -881,7 +936,53 @@ export const BriggChart: React.FC<BriggChartProps> = ({
     };
   }, [seriesKey, showEma9, showEma21, showVwap, showBb, showVolume, recomputeMeasureOverlay]);
 
-  // Render/Sync TradingView-style user drawing objects + S/R + Pump/Dump + Live Signal markers
+  // Dynamically update lightweight-charts theme colors when Appearance theme or accent changes
+  useEffect(() => {
+    const instance = chartRef.current;
+    const mainSeries = candleSeriesRef.current;
+    if (!instance) return;
+    instance.applyOptions({
+      layout: {
+        background: { type: ColorType.Solid, color: chartPalette.background },
+        textColor: chartPalette.textColor,
+      },
+      grid: {
+        vertLines: { color: chartPalette.gridColor },
+        horzLines: { color: chartPalette.gridColor },
+      },
+      crosshair: {
+        vertLine: { color: chartPalette.accentColor, labelBackgroundColor: chartPalette.crosshairBg },
+        horzLine: { color: chartPalette.accentColor, labelBackgroundColor: chartPalette.crosshairBg },
+      },
+      rightPriceScale: {
+        borderColor: chartPalette.borderColor,
+      },
+      timeScale: {
+        borderColor: chartPalette.borderColor,
+      },
+    });
+
+    if (mainSeries) {
+      if (chartTypeRef.current === 'CANDLE') {
+        (mainSeries as ISeriesApi<'Candlestick'>).applyOptions({
+          upColor: chartPalette.bullColor,
+          downColor: chartPalette.bearColor,
+          wickUpColor: chartPalette.bullColor,
+          wickDownColor: chartPalette.bearColor,
+        });
+      } else if (chartTypeRef.current === 'LINE') {
+        (mainSeries as ISeriesApi<'Line'>).applyOptions({
+          color: chartPalette.bullColor,
+        });
+      } else if (chartTypeRef.current === 'AREA') {
+        (mainSeries as ISeriesApi<'Area'>).applyOptions({
+          lineColor: chartPalette.accentColor,
+        });
+      }
+    }
+  }, [chartPalette]);
+
+  // Render/Sync TradingView-style user drawing objects + S/R + Pump/Dump + Trade/KOL/Personal + Live Signal markers
   useEffect(() => {
     const instance = chartRef.current;
     const candleSeries = candleSeriesRef.current;
@@ -914,6 +1015,24 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       }
     }
     srPriceLinesRef.current = [];
+
+    for (const pl of kolPriceLinesRef.current) {
+      try {
+        candleSeries.removePriceLine(pl);
+      } catch {
+        // ignore already removed
+      }
+    }
+    kolPriceLinesRef.current = [];
+
+    for (const pl of stagedOrderPriceLinesRef.current) {
+      try {
+        candleSeries.removePriceLine(pl);
+      } catch {
+        // ignore already removed
+      }
+    }
+    stagedOrderPriceLinesRef.current = [];
 
     for (const ls of userLineSeriesRef.current) {
       try {
@@ -1026,6 +1145,100 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       }
     }
 
+    // 1c. Padre-style Trade & KOL Markers + KOL Avg Entry Holding Bars + Personal Staged Orders
+    const firstCandleTime = chart.candles[0]?.time;
+    const lastCandleTime = activeBarRef.current?.time || chart.candles[chart.candles.length - 1]?.time;
+    const personalOrderMarkers: ChartTradeMarker[] = stagedOrders
+      .filter((o) => o.address === address)
+      .map((o) => {
+        const orderTime = lastCandleTime || Math.floor(o.createdAtMs / 1000);
+        const typeTag =
+          o.orderType === 'DCA_TWAP'
+            ? 'DCA'
+            : o.orderType === 'BUY_THE_DIP'
+            ? 'DIP'
+            : o.orderType === 'LIMIT'
+            ? o.limitKind === 'STOP_LOSS'
+              ? 'SL'
+              : o.limitKind === 'TRAILING_STOP'
+              ? 'TSL'
+              : 'TP'
+            : 'MKT';
+        return {
+          id: `tm_personal_${o.id}`,
+          time: orderTime,
+          price: o.triggerPriceUsd,
+          category: 'PERSONAL',
+          side: o.side,
+          label: `YOU ${o.side} ${typeTag} $${o.sizeUsd}`,
+          amount_usd: o.sizeUsd,
+          wallet_short: 'Staged',
+        };
+      });
+
+    const filteredTradeMarkers = filterAndShiftTradeMarkers({
+      markers: [...(chart.trade_markers || []), ...personalOrderMarkers],
+      settings: activeMarkerSettings,
+      stepSec,
+      minTime: firstCandleTime,
+      maxTime: lastCandleTime,
+    });
+
+    for (const tm of filteredTradeMarkers) {
+      const markerColor =
+        tm.category === 'DEV'
+          ? '#F59E0B'
+          : tm.category === 'KOL'
+          ? '#38BDF8'
+          : tm.category === 'PERSONAL'
+          ? '#C4B5FD'
+          : '#A855F7';
+      markers.push({
+        time: tm.shiftedTime as Time,
+        position: tm.side === 'BUY' ? 'belowBar' : 'aboveBar',
+        color: markerColor,
+        shape:
+          tm.category === 'KOL'
+            ? 'circle'
+            : tm.category === 'BOT'
+            ? 'square'
+            : tm.side === 'BUY'
+            ? 'arrowUp'
+            : 'arrowDown',
+        text: tm.label,
+        size: tm.markerSize,
+      });
+    }
+
+    if (activeMarkerSettings.showKol && activeMarkerSettings.showKolHoldingBars) {
+      for (const bar of chart.kol_holding_bars || []) {
+        const pl = candleSeries.createPriceLine({
+          price: bar.avg_entry_price * scale,
+          color: '#38BDF8',
+          lineWidth: 2,
+          lineStyle: 3,
+          axisLabelVisible: true,
+          title: `${bar.label} (${bar.holding_pct}%)`,
+        });
+        kolPriceLinesRef.current.push(pl);
+      }
+    }
+
+    if (activeMarkerSettings.showPersonal) {
+      for (const o of stagedOrders) {
+        if (o.address !== address) continue;
+        const pl = candleSeries.createPriceLine({
+          price: o.triggerPriceUsd * scale,
+          color: o.side === 'BUY' ? '#7C5CFF' : '#F43F5E',
+          lineWidth: 1,
+          lineStyle: 2,
+          axisLabelVisible: true,
+          title: `STAGED ${o.side} $${o.sizeUsd}`,
+        });
+        stagedOrderPriceLinesRef.current.push(pl);
+      }
+    }
+
     // 2. User-Drawn Objects (when Objects visibility is ON)
     if (showObjects) {
       for (const obj of drawings) {
@@ -1108,13 +1321,19 @@ export const BriggChart: React.FC<BriggChartProps> = ({
     markersApi?.setMarkers(markers);
     recomputeMeasureOverlay();
   }, [
+    address,
     drawings,
     showObjects,
     showSignals,
+    chart.candles,
     chart.sniper_signals,
+    chart.trade_markers,
+    chart.kol_holding_bars,
     chart.pump_dump_outlook,
     chart.support_levels,
     chart.resistance_levels,
+    activeMarkerSettings,
+    stagedOrders,
     seriesKey,
     showEma9,
     showEma21,
@@ -1474,6 +1693,145 @@ export const BriggChart: React.FC<BriggChartProps> = ({
             )}
           </div>
 
+          {/* Trade & KOL Markers Filter + Resize + X-Axis Offset */}
+          <div ref={markersMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setMarkersMenuOpen((v) => !v)}
+              className={`px-2 py-0.5 rounded-sm border font-mono text-[11px] inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                markersMenuOpen || activeMarkerSettings.xShiftBars !== 0 || activeMarkerSettings.size !== 'SM'
+                  ? 'border-[#7C5CFF] bg-[#7C5CFF]/20 text-[#C4B5FD]'
+                  : 'border-[#1E2330] bg-[#12151E] text-slate-300 hover:border-[#2C3448]'
+              }`}
+              title="Toggle Dev, KOL, Personal & Bot chart markers, resize & nudge X-axis offset"
+            >
+              <Tag className="w-3 h-3 text-sky-400" />
+              <span>Markers</span>
+              {activeMarkerSettings.xShiftBars !== 0 && (
+                <span className="text-[9px] text-[#00E599]">
+                  {activeMarkerSettings.xShiftBars > 0 ? `+${activeMarkerSettings.xShiftBars}` : activeMarkerSettings.xShiftBars}b
+                </span>
+              )}
+            </button>
+            {markersMenuOpen && (
+              <div className="absolute left-0 mt-1.5 w-64 rounded-sm border border-[#282F42] bg-[#0C0E14] shadow-2xl z-40 p-2.5 space-y-2 text-[11px] font-mono">
+                <div className="flex items-center justify-between border-b border-[#1E2330] pb-1">
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Trade &amp; KOL Markers
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateMarkerSettings({ ...DEFAULT_CHART_MARKER_SETTINGS })}
+                    className="text-[10px] text-slate-400 hover:text-[#C4B5FD] inline-flex items-center gap-1"
+                    title="Reset markers"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    Reset
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  {(
+                    [
+                      { key: 'showDev', label: 'Dev Wallet Trades', dotCls: 'bg-amber-400' },
+                      { key: 'showKol', label: 'KOL Trades', dotCls: 'bg-sky-400' },
+                      { key: 'showKolHoldingBars', label: 'KOL Avg Entry Bar', dotCls: 'bg-sky-300' },
+                      { key: 'showPersonal', label: 'Personal / Staged', dotCls: 'bg-[#C4B5FD]' },
+                      { key: 'showBot', label: 'Agent / MEV Bots', dotCls: 'bg-purple-400' },
+                    ] as const
+                  ).map((item) => {
+                    const enabled = activeMarkerSettings[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() =>
+                          updateMarkerSettings({
+                            ...activeMarkerSettings,
+                            [item.key]: !enabled,
+                          })
+                        }
+                        className="w-full px-2 py-1 rounded-sm hover:bg-[#171B26] flex items-center justify-between text-left"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-slate-200">
+                          <span className={`w-2 h-2 rounded-full ${item.dotCls}`} />
+                          {item.label}
+                        </span>
+                        <span className={enabled ? 'text-[#00E599]' : 'text-slate-500'}>
+                          {enabled ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Marker Size */}
+                <div className="pt-1.5 border-t border-[#1E2330] flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-slate-400">Marker Size</span>
+                  <div className="flex items-center gap-1">
+                    {(['SM', 'MD', 'LG'] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => updateMarkerSettings({ ...activeMarkerSettings, size: sz })}
+                        className={`px-1.5 py-0.5 rounded-sm border text-[10px] ${
+                          activeMarkerSettings.size === sz
+                            ? 'border-[#7C5CFF] bg-[#7C5CFF]/25 text-[#C4B5FD]'
+                            : 'border-[#1E2330] bg-[#07080C] text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* X-Axis Marker Shift */}
+                <div className="pt-1.5 border-t border-[#1E2330] space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-slate-400 inline-flex items-center gap-1">
+                      <ArrowLeftRight className="w-3 h-3" />
+                      X-Axis Shift
+                    </span>
+                    <span className="text-slate-200 tabular-nums">
+                      {activeMarkerSettings.xShiftBars > 0
+                        ? `+${activeMarkerSettings.xShiftBars}`
+                        : activeMarkerSettings.xShiftBars}{' '}
+                      bars
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-10}
+                    max={10}
+                    step={1}
+                    value={activeMarkerSettings.xShiftBars}
+                    onChange={(e) =>
+                      updateMarkerSettings({
+                        ...activeMarkerSettings,
+                        xShiftBars: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-[#7C5CFF] cursor-pointer"
+                  />
+                </div>
+
+                {chart.kol_holding_bars && chart.kol_holding_bars.length > 0 && (
+                  <div className="pt-1.5 border-t border-[#1E2330] text-[10px] text-slate-400 space-y-0.5">
+                    {chart.kol_holding_bars.map((bar) => (
+                      <div key={bar.id} className="flex items-center justify-between gap-2">
+                        <span className="text-sky-300">{bar.label}</span>
+                        <span className="tabular-nums text-slate-200">
+                          ${bar.avg_entry_price} · {bar.holding_pct}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Compressed / Collapsible Objects Section */}
           <div ref={objectsMenuRef} className="relative shrink-0">
             <button
@@ -1686,9 +2044,9 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       {/* TradingView Lightweight Charts Canvas + Measure Rule SVG Overlay */}
       <div
         style={{ height: `${effectiveHeight}px` }}
-        className={`relative w-full bg-[#08090D] ${activeTool !== 'CURSOR' ? 'cursor-crosshair' : ''}`}
+        className={`relative w-full bg-[#08090D] brigg-chart-canvas ${activeTool !== 'CURSOR' ? 'cursor-crosshair' : ''}`}
       >
-        <div ref={containerRef} className="w-full h-full" />
+        <div ref={containerRef} className="w-full h-full brigg-chart-canvas" />
 
         {/* Pump/Dump Probabilistic Zone Bands & Measure Rule (%) SVG Overlay */}
         {(measureBoxes.length > 0 || zoneBands.length > 0) && (
@@ -1819,7 +2177,7 @@ export const BriggChart: React.FC<BriggChartProps> = ({
                       width={boxW}
                       height={32}
                       rx={3}
-                      fill="#0C0E14"
+                      fill={chartPalette.isDark ? '#0C0E14' : '#FFFFFF'}
                       stroke={stroke}
                       strokeWidth={1}
                     />
@@ -1838,7 +2196,7 @@ export const BriggChart: React.FC<BriggChartProps> = ({
                       x={0}
                       y={9}
                       textAnchor="middle"
-                      fill="#CBD5E1"
+                      fill={chartPalette.isDark ? '#CBD5E1' : '#334155'}
                       fontSize={9.5}
                       fontFamily="JetBrains Mono, monospace"
                     >
