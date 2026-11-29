@@ -92,6 +92,13 @@ import {
   type ScannerEngineConfig,
   type SignalEngineThresholds,
 } from './shared/terminalSettings';
+import {
+  loadSavedWatchlist,
+  removeWatchlistItem,
+  saveWatchlist,
+  upsertWatchlistItem,
+  type WatchlistItem,
+} from './shared/watchlistConfig';
 import type {
   AlertEvent,
   AlertRule,
@@ -241,6 +248,7 @@ export default function App() {
   const [glossaryEntries, setGlossaryEntries] = useState<TerminologyEntry[]>(() =>
     loadSavedGlossaryEntries()
   );
+  const [watchlist, setWatchlist] = useState<WatchlistItem[]>(() => loadSavedWatchlist());
   const [lastGlossaryAddedCount, setLastGlossaryAddedCount] = useState<number>(0);
   const [toastNowMs, setToastNowMs] = useState<number>(() => Date.now());
   const lastBuyToastMsRef = useRef<number>(0);
@@ -258,6 +266,10 @@ export default function App() {
   useEffect(() => {
     saveGlossaryEntries(glossaryEntries);
   }, [glossaryEntries]);
+
+  useEffect(() => {
+    saveWatchlist(watchlist);
+  }, [watchlist]);
 
   useEffect(() => {
     saveNotificationPrefs(notificationPrefs);
@@ -1461,7 +1473,22 @@ export default function App() {
       />
       {activeView === 'TERMINAL' && analysis && (
         <BottomUtilityBar
+          address={analysis.forensics.address}
           symbol={analysis.forensics.symbol}
+          name={analysis.forensics.name}
+          priceUsd={livePrice}
+          priceChange1h={liveChange1h}
+          riskScore={analysis.score_panel.risk_score}
+          liveSignal={liveSignal ?? analysis.score_panel.live_signal}
+          scannerTokens={scannerTokens}
+          watchlist={watchlist}
+          onAddOrUpdateWatchlist={(item) =>
+            setWatchlist((prev) => upsertWatchlistItem(prev, item))
+          }
+          onRemoveWatchlist={(addr) =>
+            setWatchlist((prev) => removeWatchlistItem(prev, addr))
+          }
+          onSelectToken={(addr) => setSelectedAddress(addr)}
           holders={analysis.holders}
           bubbleMap={analysis.bubble_map}
           selectedWallet={selectedWallet}

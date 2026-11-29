@@ -74,6 +74,12 @@ import {
 import { fetchDexScreenerScannerUniverse } from '../server/connectors/dexscreener/adapter.ts';
 import { MEMECOIN_MIN_AGE_MINUTES, SHITCOIN_MAX_AGE_MINUTES, type ScannerTokenSummary } from '../shared/types.ts';
 import { INITIAL_FILTER_PRESETS } from '../server/config.ts';
+import {
+  evaluateWatchlistLossAlert,
+  removeWatchlistItem,
+  sanitizeWatchlist,
+  upsertWatchlistItem,
+} from '../shared/watchlistConfig.ts';
 
 describe('Brigg.AI V1 Core Verification Suite', () => {
   beforeEach(() => {
@@ -1670,6 +1676,55 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     const weightSum = Object.values(trained.weights).reduce((a, b) => a + b, 0);
     expect(weightSum).toBeCloseTo(1, 2);
     expect(trained.calibration_validated).toBe(true);
+  });
+
+  it('sanitizes bottom-layer Watchlist entries and triggers Loss-Guard alerts on floor breach, dump risk, or SELL signal', () => {
+    const clean = sanitizeWatchlist([
+      {
+        address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+        symbol: 'BONK',
+        added_price_usd: 0.000025,
+        floor_price_usd: 0.000023,
+        max_dump_risk_pct: 60,
+        intent: 'AVOID_LOSS',
+      },
+      { address: '', symbol: 'INVALID' }, // rejected
+    ]);
+    expect(clean.length).toBe(1);
+    expect(clean[0].symbol).toBe('BONK');
+
+    const updated = upsertWatchlistItem(clean, {
+      address: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+      symbol: 'PEPEX',
+      added_at_ms: Date.now(),
+      added_price_usd: 0.0005,
+      floor_price_usd: 0.00046,
+      max_dump_risk_pct: 55,
+      intent: 'AVOID_LOSS',
+    });
+    expect(updated.length).toBe(2);
+
+    const healthyAlert = evaluateWatchlistLossAlert(updated[0], {
+      price_usd: 0.00052,
+      pre_dump_risk_pct: 22,
+      pre_dump_level: 'NORMAL',
+      live_signal: 'HOLD',
+    });
+    expect(healthyAlert.triggered).toBe(false);
+    expect(healthyAlert.severity).toBe('OK');
+
+    const breachAlert = evaluateWatchlistLossAlert(updated[0], {
+      price_usd: 0.00044,
+      pre_dump_risk_pct: 72,
+      pre_dump_level: 'HIGH DUMP RISK',
+      live_signal: 'SELL',
+    });
+    expect(breachAlert.triggered).toBe(true);
+    expect(breachAlert.severity).toBe('LOSS_ALERT');
+    expect(breachAlert.reasons.length).toBeGreaterThanOrEqual(3);
+
+    const afterRemove = removeWatchlistItem(updated, '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU');
+    expect(afterRemove.map((i) => i.symbol)).toEqual(['BONK']);
   });
 });
 

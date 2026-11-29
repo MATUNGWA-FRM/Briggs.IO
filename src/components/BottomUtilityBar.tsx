@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  BookmarkCheck,
+  BookmarkPlus,
   ChevronDown,
   ChevronUp,
+  Eye,
   Globe,
   MessageSquare,
   Network,
@@ -12,13 +15,22 @@ import {
 } from 'lucide-react';
 import type { BubbleMapNode, BubbleMapPayload } from '../server/graph/bubbleMapBuilder';
 import type { WorkspaceTabId } from '../shared/layoutConfig';
-import type { HolderIntelligence, SocialIntelligence, SocialMentionEvent } from '../shared/types';
+import type {
+  HolderIntelligence,
+  LiveSignalState,
+  ScannerTokenSummary,
+  SocialIntelligence,
+  SocialMentionEvent,
+} from '../shared/types';
+import { evaluateWatchlistLossAlert, type WatchlistItem } from '../shared/watchlistConfig';
 import { BubbleMap2D } from './BubbleMap2D';
 import { BubbleMap3D } from './BubbleMap3D';
 import { HoldersIntelligencePanel } from './HoldersIntelligencePanel';
 import { LiveSocialTracker } from './LiveSocialTracker';
+import { WatchlistPanel } from './WatchlistPanel';
 
 export type BottomUtilityId =
+  | 'WATCHLIST'
   | 'HOLDERS'
   | 'SOCIAL_TRACKER'
   | 'LIVE_TWEETS'
@@ -27,7 +39,18 @@ export type BottomUtilityId =
   | 'BUBBLE_3D';
 
 interface BottomUtilityBarProps {
+  address: string;
   symbol: string;
+  name: string;
+  priceUsd: number;
+  priceChange1h: number;
+  riskScore: number;
+  liveSignal?: LiveSignalState;
+  scannerTokens: ScannerTokenSummary[];
+  watchlist: WatchlistItem[];
+  onAddOrUpdateWatchlist: (item: WatchlistItem) => void;
+  onRemoveWatchlist: (address: string) => void;
+  onSelectToken: (address: string) => void;
   holders: HolderIntelligence;
   bubbleMap: BubbleMapPayload;
   selectedWallet: BubbleMapNode | null;
@@ -43,7 +66,18 @@ interface BottomUtilityBarProps {
 }
 
 export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
+  address,
   symbol,
+  name,
+  priceUsd,
+  priceChange1h,
+  riskScore,
+  liveSignal,
+  scannerTokens,
+  watchlist,
+  onAddOrUpdateWatchlist,
+  onRemoveWatchlist,
+  onSelectToken,
   holders,
   bubbleMap,
   selectedWallet,
@@ -61,12 +95,65 @@ export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
 
   const tweetCount = socialEvents.filter((e) => e.platform === 'x').length;
   const redditCount = socialEvents.filter((e) => e.platform === 'reddit').length;
+  const isCurrentWatched = watchlist.some((w) => w.address === address);
+
+  const watchlistAlertCount = useMemo(() => {
+    const byAddr = new Map<string, ScannerTokenSummary>();
+    for (const t of scannerTokens) byAddr.set(t.address, t);
+    let count = 0;
+    for (const item of watchlist) {
+      const scanMatch = byAddr.get(item.address);
+      const liveData =
+        item.address === address
+          ? {
+              price_usd: priceUsd,
+              price_change_1h: priceChange1h,
+              pre_dump_risk_pct: liveSignal?.pre_dump.risk_pct,
+              pre_dump_level: liveSignal?.pre_dump.level,
+              live_signal: liveSignal?.signal,
+              risk_score: riskScore,
+            }
+          : scanMatch
+          ? {
+              price_usd: scanMatch.price_usd,
+              price_change_1h: scanMatch.price_change_1h,
+              pre_dump_risk_pct: scanMatch.pre_dump_risk_pct,
+              pre_dump_level: scanMatch.pre_dump_level,
+              live_signal: scanMatch.live_signal,
+              risk_score: scanMatch.risk_score,
+            }
+          : undefined;
+      if (evaluateWatchlistLossAlert(item, liveData).severity === 'LOSS_ALERT') {
+        count++;
+      }
+    }
+    return count;
+  }, [watchlist, scannerTokens, address, priceUsd, priceChange1h, liveSignal, riskScore]);
 
   const toggleUtility = (id: BottomUtilityId) => {
     setActiveUtility((prev) => (prev === id ? null : id));
   };
 
-  const tabForUtility = (id: BottomUtilityId): WorkspaceTabId => {
+  const handleQuickToggleWatchCurrent = () => {
+    if (isCurrentWatched) {
+      onRemoveWatchlist(address);
+    } else {
+      onAddOrUpdateWatchlist({
+        address,
+        symbol,
+        name,
+        added_at_ms: Date.now(),
+        added_price_usd: priceUsd,
+        floor_price_usd: priceUsd > 0 ? Number((priceUsd * 0.92).toPrecision(5)) : undefined,
+        max_dump_risk_pct: 60,
+        intent: 'AVOID_LOSS',
+        note: 'Loss-guard watch (-8% floor / 60% dump limit)',
+      });
+    }
+  };
+
+  const tabForUtility = (id: BottomUtilityId): WorkspaceTabId | null => {
+    if (id === 'WATCHLIST') return null;
     if (id === 'HOLDERS') return 'HOLDERS';
     if (id === 'BUBBLE_2D') return 'BUBBLE_2D';
     if (id === 'BUBBLE_3D') return 'BUBBLE_3D';
@@ -75,6 +162,10 @@ export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
 
   const utilityTitle = (id: BottomUtilityId): string => {
     switch (id) {
+      case 'WATCHLIST':
+        return `Loss-Guard Watchlist (${watchlist.length} watched${
+          watchlistAlertCount > 0 ? ` · ${watchlistAlertCount} active alert${watchlistAlertCount > 1 ? 's' : ''}` : ''
+        })`;
       case 'HOLDERS':
         return `${symbol} · Holders & Bubble Map (${holders.holder_count.toLocaleString()} holders)`;
       case 'SOCIAL_TRACKER':
@@ -90,32 +181,42 @@ export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
     }
   };
 
+  const workspaceTab = activeUtility ? tabForUtility(activeUtility) : null;
+
   return (
     <div className="shrink-0 relative z-30">
       {/* Expandable Bottom Utility Drawer */}
       {activeUtility && (
-        <div className="border-t border-[#7C5CFF]/50 bg-[#08090D] shadow-2xl flex flex-col max-h-[44vh]">
+        <div className="border-t border-[#7C5CFF]/50 bg-[#08090D] shadow-2xl flex flex-col max-h-[46vh]">
           <div className="px-3 py-1.5 border-b border-[#1E2330] bg-[#0C0E14] flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[#00E599] shrink-0" />
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  activeUtility === 'WATCHLIST' && watchlistAlertCount > 0
+                    ? 'bg-[#FF4D6A] animate-pulse'
+                    : 'bg-[#00E599]'
+                }`}
+              />
               <span className="font-display text-xs font-semibold text-slate-100 truncate">
                 {utilityTitle(activeUtility)}
               </span>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenWorkspaceTab(tabForUtility(activeUtility));
-                  setActiveUtility(null);
-                }}
-                className="px-2 py-0.5 rounded-sm border border-[#1E2330] bg-[#12151E] hover:border-[#7C5CFF]/60 text-[10px] font-mono text-[#C4B5FD] inline-flex items-center gap-1"
-                title="Open in main workspace tab"
-              >
-                <span>Open Tab</span>
-                <ArrowUpRight className="w-3 h-3" />
-              </button>
+              {workspaceTab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenWorkspaceTab(workspaceTab);
+                    setActiveUtility(null);
+                  }}
+                  className="px-2 py-0.5 rounded-sm border border-[#1E2330] bg-[#12151E] hover:border-[#7C5CFF]/60 text-[10px] font-mono text-[#C4B5FD] inline-flex items-center gap-1"
+                  title="Open in main workspace tab"
+                >
+                  <span>Open Tab</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveUtility(null)}
@@ -128,6 +229,25 @@ export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto p-3.5">
+            {activeUtility === 'WATCHLIST' && (
+              <WatchlistPanel
+                currentAddress={address}
+                currentSymbol={symbol}
+                currentName={name}
+                currentPriceUsd={priceUsd}
+                currentChange1h={priceChange1h}
+                currentRiskScore={riskScore}
+                currentLiveSignal={liveSignal}
+                scannerTokens={scannerTokens}
+                watchlist={watchlist}
+                onAddOrUpdate={onAddOrUpdateWatchlist}
+                onRemove={onRemoveWatchlist}
+                onSelectToken={(addr) => {
+                  onSelectToken(addr);
+                }}
+              />
+            )}
+
             {activeUtility === 'HOLDERS' && (
               <HoldersIntelligencePanel
                 holders={holders}
@@ -206,6 +326,57 @@ export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
             />
             <span className="text-slate-200 font-semibold">{symbol}</span>
           </span>
+
+          {/* Bottom-Layer Watchlist Drawer Button */}
+          <button
+            type="button"
+            onClick={() => toggleUtility('WATCHLIST')}
+            className={`px-2 py-0.5 rounded-sm border inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              activeUtility === 'WATCHLIST'
+                ? 'border-[#7C5CFF] bg-[#7C5CFF]/20 text-[#C4B5FD]'
+                : watchlistAlertCount > 0
+                ? 'border-[#FF4D6A]/65 bg-[#FF4D6A]/15 text-[#FF8599]'
+                : 'border-[#1E2330] bg-[#08090D] text-slate-200 hover:border-[#7C5CFF]/60 hover:text-white'
+            }`}
+            title="Open bottom-layer Watchlist to monitor coins and avoid losses"
+          >
+            <Eye className={`w-3 h-3 ${watchlistAlertCount > 0 ? 'text-[#FF4D6A]' : 'text-[#00E599]'}`} />
+            <span>Watchlist</span>
+            <span className="text-[10px] text-slate-300 tabular-nums">({watchlist.length})</span>
+            {watchlistAlertCount > 0 && (
+              <span className="text-[9px] font-bold text-[#FF4D6A] tabular-nums">
+                · {watchlistAlertCount} ALERT
+              </span>
+            )}
+            {activeUtility === 'WATCHLIST' ? (
+              <ChevronDown className="w-3 h-3" />
+            ) : (
+              <ChevronUp className="w-3 h-3 text-slate-500" />
+            )}
+          </button>
+
+          {/* Quick One-Click Watch / Unwatch for Current Coin */}
+          <button
+            type="button"
+            onClick={handleQuickToggleWatchCurrent}
+            className={`px-2 py-0.5 rounded-sm border inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+              isCurrentWatched
+                ? 'border-[#00E599]/50 bg-[#00E599]/15 text-[#00E599]'
+                : 'border-[#1E2330] bg-[#08090D] text-slate-300 hover:border-[#00E599]/50 hover:text-[#00E599]'
+            }`}
+            title={
+              isCurrentWatched
+                ? `Remove ${symbol} from loss-guard watchlist`
+                : `Add ${symbol} to watchlist (-8% floor & 60% dump guard)`
+            }
+          >
+            {isCurrentWatched ? (
+              <BookmarkCheck className="w-3 h-3" />
+            ) : (
+              <BookmarkPlus className="w-3 h-3" />
+            )}
+            <span>{isCurrentWatched ? `Watching ${symbol}` : `+ Watch ${symbol}`}</span>
+          </button>
 
           <button
             type="button"
