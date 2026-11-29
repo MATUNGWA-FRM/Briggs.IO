@@ -3,6 +3,7 @@ import { Bell, BrainCircuit, Check, Moon, Palette, Search, Settings, ShieldAlert
 import { extractSolanaCaFromInput } from '../shared/executionConfig';
 import { getThemeModeMeta, THEME_MODE_METAS, type ThemeMode } from '../shared/themeConfig';
 import type { BriggMode, Horizon } from '../shared/types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   mode: BriggMode;
@@ -242,6 +243,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="text-slate-500">·</span>
           <span>{dataStatus}</span>
         </span>
+
+        <PWAInstallButton variant="compact" />
 
         {onCycleThemeMode && (
           <button

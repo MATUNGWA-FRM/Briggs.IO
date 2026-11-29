@@ -46,6 +46,7 @@ import type {
 import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
 import { LayoutSettingsPanel } from './LayoutCustomizer';
 import { NotificationSettingsControls } from './NotificationSettingsControls';
+import { PWAInstallButton } from './PWAInstallButton';
 import { TerminalGuidePanel } from './TerminalGuidePanel';
 
 type SettingsTabId =
@@ -380,6 +381,9 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
                     </button>
                   </div>
                 </div>
+
+                {/* Standalone App Installation (PWA) */}
+                <PWAInstallButton variant="card" />
 
                 {/* Data Providers & Audit Trail */}
                 {obs && (

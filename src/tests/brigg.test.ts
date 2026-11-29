@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { estimateSlippageAndExecution, runAutomatedChecklist } from '../server/analytics/checklist.ts';
 import { evaluateNoTradeEngine } from '../server/analytics/noTradeEngine.ts';
@@ -1872,6 +1874,38 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     expect(simReceipt.estimatedFillPriceUsd).toBeGreaterThan(0.02);
     expect(simReceipt.estimatedTokenQty).toBeGreaterThan(0);
     expect(simReceipt.note).toContain('Local simulation only');
+  });
+
+  it('configures valid standalone Web App Manifest, PNG icons, service worker, and viewport-fit=cover', () => {
+    const manifestPath = path.resolve(process.cwd(), 'public/manifest.webmanifest');
+    const swPath = path.resolve(process.cwd(), 'public/sw.js');
+    const htmlPath = path.resolve(process.cwd(), 'index.html');
+
+    expect(fs.existsSync(manifestPath)).toBe(true);
+    expect(fs.existsSync(swPath)).toBe(true);
+
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    expect(manifest.name).toBe('Brigg.AI');
+    expect(manifest.short_name).toBe('Brigg.AI');
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.start_url).toBe('/');
+    expect(manifest.scope).toBe('/');
+    expect(manifest.theme_color).toBeTruthy();
+    expect(manifest.background_color).toBeTruthy();
+
+    const iconSizes = (manifest.icons || []).map((i: { sizes: string }) => i.sizes);
+    expect(iconSizes).toContain('192x192');
+    expect(iconSizes).toContain('512x512');
+    for (const icon of manifest.icons) {
+      const iconFile = path.resolve(process.cwd(), 'public', String(icon.src).replace(/^\//, ''));
+      expect(fs.existsSync(iconFile)).toBe(true);
+    }
+    expect(fs.existsSync(path.resolve(process.cwd(), 'public/apple-touch-icon.png'))).toBe(true);
+
+    const html = fs.readFileSync(htmlPath, 'utf-8');
+    expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
+    expect(html).toContain('viewport-fit=cover');
+    expect(html).toContain('apple-touch-icon.png');
   });
 });
 

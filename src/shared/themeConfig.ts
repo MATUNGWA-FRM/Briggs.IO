@@ -518,6 +518,11 @@ export function applyThemeCssVars(
   root.style.setProperty('--brigg-bull', bull);
   root.style.setProperty('--brigg-bear', bear);
 
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', bgPanel);
+  }
+
   if (!customActive) {
     delete root.dataset.briggCustomTheme;
   } else {

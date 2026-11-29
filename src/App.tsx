@@ -892,7 +892,11 @@ export default function App() {
 
   return (
     <div
-      className={`h-screen w-screen flex flex-col bg-[#07080C] bg-subtle-pattern text-slate-100 overflow-hidden ${
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+      }}
+      className={`h-screen supports-[height:100dvh]:h-[100dvh] w-full flex flex-col bg-[#07080C] bg-subtle-pattern text-slate-100 overflow-hidden ${
         resizingAxis ? 'select-none' : ''
       }`}
     >
