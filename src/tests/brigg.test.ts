@@ -61,6 +61,7 @@ import {
 } from '../shared/themeConfig.ts';
 import {
   assessSlippageRisk,
+  buildSimulatedExecutionFeedback,
   computeOrderTicketEstimate,
   DEFAULT_CHART_MARKER_SETTINGS,
   DEFAULT_EXECUTION_SETTINGS,
@@ -1846,6 +1847,31 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     expect(filtered[0].markerSize).toBe(3);
     expect(filtered[0].shiftedTime).toBe(1_700_001_800);
     expect(filtered[1].shiftedTime).toBe(1_700_002_400);
+  });
+
+  it('defaults Execution Ticket to visible Demo/Simulation mode, locks executionMode to SIMULATION, and produces local simulation feedback', () => {
+    expect(DEFAULT_EXECUTION_SETTINGS.showExecutionTicket).toBe(true);
+    expect(DEFAULT_EXECUTION_SETTINGS.executionMode).toBe('SIMULATION');
+
+    const hiddenButLocked = sanitizeExecutionSettings({
+      showExecutionTicket: false,
+      executionMode: 'LIVE',
+    });
+    expect(hiddenButLocked.showExecutionTicket).toBe(false);
+    expect(hiddenButLocked.executionMode).toBe('SIMULATION');
+
+    const simReceipt = buildSimulatedExecutionFeedback({
+      address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+      symbol: 'BONK',
+      side: 'BUY',
+      settings: { ...DEFAULT_EXECUTION_SETTINGS, positionSizeUsd: 1000 },
+      spotPriceUsd: 0.02,
+      liquidityUsd: 100_000,
+    });
+    expect(simReceipt.side).toBe('BUY');
+    expect(simReceipt.estimatedFillPriceUsd).toBeGreaterThan(0.02);
+    expect(simReceipt.estimatedTokenQty).toBeGreaterThan(0);
+    expect(simReceipt.note).toContain('Local simulation only');
   });
 });
 

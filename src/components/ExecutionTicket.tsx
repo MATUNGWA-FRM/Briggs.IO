@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Flame, ShieldCheck, Trash2, Zap } from 'lucide-react';
+import { AlertTriangle, Flame, FlaskConical, ShieldCheck, Trash2, X } from 'lucide-react';
 import {
+  buildSimulatedExecutionFeedback,
   computeOrderTicketEstimate,
   type ExecutionSettings,
   type LimitTriggerKind,
   type OrderType,
   type PriorityTier,
+  type SimulatedExecutionFeedback,
   type StagedOrderItem,
 } from '../shared/executionConfig';
 
@@ -50,6 +52,7 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
   onRemoveStagedOrder,
 }) => {
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
+  const [simFeedback, setSimFeedback] = useState<SimulatedExecutionFeedback | null>(null);
 
   const estimate = useMemo(
     () =>
@@ -63,8 +66,9 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
   );
 
   const tokenOrders = stagedOrders.filter((o) => o.address === address);
+  const activeFeedback = simFeedback && simFeedback.address === address ? simFeedback : null;
 
-  const handleStage = () => {
+  const handleRunSimulation = () => {
     const effectiveSide: 'BUY' | 'SELL' =
       settings.activeOrderType === 'BUY_THE_DIP' ? 'BUY' : side;
     const item: StagedOrderItem = {
@@ -86,16 +90,34 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
       createdAtMs: Date.now(),
       status: 'STAGED_SIM',
     };
+    const feedback = buildSimulatedExecutionFeedback({
+      address,
+      symbol,
+      side: effectiveSide,
+      settings,
+      spotPriceUsd,
+      liquidityUsd,
+    });
+    setSimFeedback(feedback);
     onStageOrder(item);
   };
 
+  const orderLabel =
+    settings.activeOrderType === 'BUY_THE_DIP'
+      ? 'Buy Dip'
+      : `${side} ${settings.activeOrderType.replace('_', ' ')}`;
+
   return (
     <div className="px-3.5 py-2.5 border-b border-[#1E2330] bg-[#08090D] space-y-2 text-[11px]">
+      {/* Header with explicit Sim / Demo Mode Marker (zero-pill metadata) */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Zap className="w-3.5 h-3.5 text-[#9D7BFF]" />
-          <span className="font-display font-semibold text-xs text-slate-100">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <FlaskConical className="w-3.5 h-3.5 text-[#9D7BFF] shrink-0" />
+          <span className="font-display font-semibold text-xs text-slate-100 truncate">
             Fast Execution Ticket
+          </span>
+          <span className="font-mono text-[10px] text-[#00E599] whitespace-nowrap shrink-0">
+            · Sim / Demo
           </span>
         </div>
         <button
@@ -103,16 +125,20 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
           onClick={() =>
             onChangeSettings({ ...settings, mevProtection: !settings.mevProtection })
           }
-          title="Chain-aware Solana Jito MEV Protection status"
-          className={`px-1.5 py-0.5 rounded-sm border font-mono text-[9px] inline-flex items-center gap-1 transition-colors ${
+          title="Simulated Solana Jito MEV Shield fee model (Demo only)"
+          className={`px-1.5 py-0.5 rounded-sm border font-mono text-[9px] inline-flex items-center gap-1 transition-colors shrink-0 ${
             settings.mevProtection
               ? 'border-[#00E599]/50 bg-[#00E599]/10 text-[#00E599]'
               : 'border-amber-500/50 bg-amber-500/10 text-amber-300'
           }`}
         >
           <ShieldCheck className="w-2.5 h-2.5" />
-          <span>{settings.mevProtection ? 'SOL MEV Shield' : 'MEV Off'}</span>
+          <span>{settings.mevProtection ? 'Sim MEV On' : 'MEV Off'}</span>
         </button>
+      </div>
+
+      <div className="text-[10px] text-slate-400 leading-tight">
+        Demo simulation mode only — test sizing, slippage, and trigger scenarios locally without wallet execution.
       </div>
 
       {/* Order Type Tabs */}
@@ -133,7 +159,7 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
         ))}
       </div>
 
-      {/* Buy / Sell Side + Size Presets */}
+      {/* Simulated Buy / Sell Side + Size Presets */}
       <div className="flex items-center gap-1.5">
         <div className="grid grid-cols-2 rounded-sm border border-[#1E2330] bg-[#07080C] p-0.5 font-mono text-[10px] shrink-0">
           <button
@@ -144,6 +170,7 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
                 ? 'bg-[#00E599]/20 text-[#00E599] font-semibold'
                 : 'text-slate-400'
             }`}
+            title="Select simulated BUY scenario"
           >
             BUY
           </button>
@@ -156,6 +183,7 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
                 ? 'bg-[#FF4D6A]/20 text-[#FF8599] font-semibold'
                 : 'text-slate-400'
             }`}
+            title="Select simulated SELL scenario"
           >
             SELL
           </button>
@@ -346,7 +374,7 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
               onClick={() =>
                 onChangeSettings({ ...settings, infernoMode: !settings.infernoMode })
               }
-              title="Inferno Fast-Fill Mode: Adds aggressive Jito/priority tip boost"
+              title="Simulated Inferno Priority Fee Boost (Demo only)"
               className={`px-1.5 py-0.5 rounded-sm border inline-flex items-center gap-0.5 transition-colors ${
                 settings.infernoMode
                   ? 'border-orange-500/70 bg-orange-500/20 text-orange-300 font-semibold'
@@ -368,31 +396,57 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
         </div>
       )}
 
-      {/* Summary & Stage Order Preview Button */}
+      {/* Summary & Local Simulation Action Button */}
       <div className="flex items-center justify-between gap-2 pt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
         <span>
-          Est Impact <strong className="text-slate-200">{estimate.estimatedImpactPct}%</strong> · Tip{' '}
+          Est Impact <strong className="text-slate-200">{estimate.estimatedImpactPct}%</strong> · Sim Fee{' '}
           <strong className="text-slate-200">{estimate.priorityFeeSol} SOL</strong>
         </span>
       </div>
 
       <button
         type="button"
-        onClick={handleStage}
+        onClick={handleRunSimulation}
         className={`w-full py-1.5 px-3 rounded-sm font-mono text-[11px] font-semibold transition-colors ${
           side === 'BUY' || settings.activeOrderType === 'BUY_THE_DIP'
             ? 'bg-[#7C5CFF] hover:bg-[#6D4AFF] text-white'
             : 'bg-[#FF4D6A] hover:opacity-90 text-white'
         }`}
-        title="Analysis-only V1: stages a simulated order preview & plots entry marker on chart without key custody"
+        title="Runs a local simulation preview and plots a demo order marker on the chart (no wallet or live execution)"
       >
-        Stage {settings.activeOrderType === 'BUY_THE_DIP' ? 'Buy Dip' : `${side} ${settings.activeOrderType.replace('_', ' ')}`} · ${settings.positionSizeUsd.toLocaleString()} (Sim)
+        Simulate {orderLabel} · ${settings.positionSizeUsd.toLocaleString()} (Demo)
       </button>
+
+      {/* Local Simulated Preview Feedback */}
+      {activeFeedback && (
+        <div className="p-2 rounded-sm border border-[#00E599]/40 bg-[#00E599]/10 font-mono text-[10px] space-y-1 tabular-nums">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#00E599]">
+              Simulated {activeFeedback.side} {activeFeedback.orderType.replace('_', ' ')} ({activeFeedback.symbol})
+            </span>
+            <button
+              type="button"
+              onClick={() => setSimFeedback(null)}
+              className="text-slate-400 hover:text-slate-200"
+              aria-label="Dismiss simulation feedback"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+          <div className="text-slate-200">
+            Est Fill ${activeFeedback.estimatedFillPriceUsd} · Qty{' '}
+            {activeFeedback.estimatedTokenQty.toLocaleString()} · Impact {activeFeedback.estimatedImpactPct}%
+          </div>
+          <div className="text-[9px] text-slate-400 font-sans">
+            {activeFeedback.note}
+          </div>
+        </div>
+      )}
 
       {tokenOrders.length > 0 && (
         <div className="space-y-1 pt-1 border-t border-[#1E2330]">
           <div className="text-[9px] font-mono uppercase tracking-wider text-slate-400">
-            Staged Chart Orders ({tokenOrders.length})
+            Simulated Chart Orders ({tokenOrders.length})
           </div>
           {tokenOrders.slice(0, 3).map((ord) => (
             <div
@@ -400,13 +454,13 @@ export const ExecutionTicket: React.FC<ExecutionTicketProps> = ({
               className="flex items-center justify-between gap-2 px-2 py-1 rounded-sm border border-[#1E2330] bg-[#0C0E14] font-mono text-[10px] tabular-nums"
             >
               <span className={ord.side === 'BUY' ? 'text-[#00E599]' : 'text-[#FF4D6A]'}>
-                {ord.side} {ord.orderType === 'LIMIT' && ord.limitKind ? ord.limitKind : ord.orderType} @ ${ord.triggerPriceUsd}
+                SIM {ord.side} {ord.orderType === 'LIMIT' && ord.limitKind ? ord.limitKind : ord.orderType} @ ${ord.triggerPriceUsd}
               </span>
               <button
                 type="button"
                 onClick={() => onRemoveStagedOrder(ord.id)}
                 className="text-slate-500 hover:text-[#FF4D6A]"
-                aria-label="Remove staged order"
+                aria-label="Remove simulated order"
               >
                 <Trash2 className="w-3 h-3" />
               </button>

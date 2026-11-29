@@ -61,8 +61,10 @@ import {
 import {
   loadChartMarkerSettings,
   loadExecutionSettings,
+  loadStagedSimOrders,
   saveChartMarkerSettings,
   saveExecutionSettings,
+  saveStagedSimOrders,
   type ExecutionSettings,
   type StagedOrderItem,
 } from './shared/executionConfig';
@@ -184,7 +186,9 @@ export default function App() {
   const setPositionSizeUsd = useCallback((usd: number) => {
     setExecutionSettings((prev) => ({ ...prev, positionSizeUsd: usd }));
   }, []);
-  const [stagedOrders, setStagedOrders] = useState<StagedOrderItem[]>([]);
+  const [stagedOrders, setStagedOrders] = useState<StagedOrderItem[]>(() =>
+    loadStagedSimOrders()
+  );
   const [chartMarkerSettings, setChartMarkerSettings] = useState<ChartMarkerSettings>(() =>
     loadChartMarkerSettings()
   );
@@ -293,6 +297,10 @@ export default function App() {
   useEffect(() => {
     saveExecutionSettings(executionSettings);
   }, [executionSettings]);
+
+  useEffect(() => {
+    saveStagedSimOrders(stagedOrders);
+  }, [stagedOrders]);
 
   useEffect(() => {
     saveChartMarkerSettings(chartMarkerSettings);
@@ -1521,6 +1529,10 @@ export default function App() {
         activeSymbol={analysis?.forensics.symbol}
         mlModelVersion={analysis?.score_panel.model_outputs.model_version}
         onOpenMlCenter={() => setActiveView('MODEL_CENTER')}
+        executionSettings={executionSettings}
+        onChangeExecutionSettings={setExecutionSettings}
+        stagedOrdersCount={stagedOrders.length}
+        onClearStagedOrders={() => setStagedOrders([])}
       />
 
       <BuyNotificationStack

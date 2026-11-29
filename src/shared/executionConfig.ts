@@ -4,7 +4,11 @@ export type OrderType = 'MARKET' | 'LIMIT' | 'BUY_THE_DIP' | 'DCA_TWAP';
 export type LimitTriggerKind = 'TAKE_PROFIT' | 'STOP_LOSS' | 'TRAILING_STOP';
 export type PriorityTier = 'NORMAL' | 'FAST' | 'TURBO';
 
+export type ExecutionMode = 'SIMULATION';
+
 export interface ExecutionSettings {
+  showExecutionTicket: boolean;
+  executionMode: ExecutionMode;
   slippageBps: number; // 10 .. 5000 (100 = 1%)
   priorityTier: PriorityTier;
   infernoMode: boolean;
@@ -38,10 +42,32 @@ export interface StagedOrderItem {
   status: 'STAGED_SIM';
 }
 
+export interface SimulatedExecutionFeedback {
+  id: string;
+  address: string;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  orderType: OrderType;
+  limitKind?: LimitTriggerKind;
+  sizeUsd: number;
+  triggerPriceUsd: number;
+  estimatedFillPriceUsd: number;
+  estimatedTokenQty: number;
+  estimatedImpactPct: number;
+  priorityFeeSol: number;
+  slippagePct: number;
+  mevProtection: boolean;
+  simulatedAtMs: number;
+  note: string;
+}
+
 export const EXECUTION_SETTINGS_KEY = 'brigg_execution_settings_v1';
+export const SIM_STAGED_ORDERS_KEY = 'brigg_sim_staged_orders_v1';
 export const CHART_MARKER_SETTINGS_KEY = 'brigg_chart_marker_settings_v1';
 
 export const DEFAULT_EXECUTION_SETTINGS: ExecutionSettings = {
+  showExecutionTicket: true,
+  executionMode: 'SIMULATION',
   slippageBps: 100, // 1.0%
   priorityTier: 'FAST',
   infernoMode: false,
@@ -104,6 +130,12 @@ export function sanitizeExecutionSettings(raw: unknown): ExecutionSettings {
   const validTiers: PriorityTier[] = ['NORMAL', 'FAST', 'TURBO'];
 
   return {
+    showExecutionTicket:
+      typeof obj.showExecutionTicket === 'boolean'
+        ? obj.showExecutionTicket
+        : DEFAULT_EXECUTION_SETTINGS.showExecutionTicket,
+    // Locked to SIMULATION while Brigg.AI operates as a token-analysis platform
+    executionMode: 'SIMULATION',
     slippageBps: clamp(obj.slippageBps, 10, 5000, DEFAULT_EXECUTION_SETTINGS.slippageBps),
     priorityTier: validTiers.includes(obj.priorityTier as PriorityTier)
       ? (obj.priorityTier as PriorityTier)
@@ -142,6 +174,83 @@ export function saveExecutionSettings(next: ExecutionSettings): void {
   } catch {
     // ignore
   }
+}
+
+export function loadStagedSimOrders(): StagedOrderItem[] {
+  try {
+    const raw = window.localStorage.getItem(SIM_STAGED_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (o): o is StagedOrderItem =>
+          Boolean(o) &&
+          typeof o.id === 'string' &&
+          typeof o.address === 'string' &&
+          typeof o.symbol === 'string' &&
+          (o.side === 'BUY' || o.side === 'SELL') &&
+          typeof o.triggerPriceUsd === 'number' &&
+          typeof o.sizeUsd === 'number'
+      )
+      .slice(0, 20)
+      .map((o) => ({ ...o, status: 'STAGED_SIM' as const }));
+  } catch {
+    return [];
+  }
+}
+
+export function saveStagedSimOrders(orders: StagedOrderItem[]): void {
+  try {
+    window.localStorage.setItem(SIM_STAGED_ORDERS_KEY, JSON.stringify(orders.slice(0, 20)));
+  } catch {
+    // ignore
+  }
+}
+
+export function buildSimulatedExecutionFeedback(params: {
+  address: string;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  settings: ExecutionSettings;
+  spotPriceUsd: number;
+  liquidityUsd: number;
+}): SimulatedExecutionFeedback {
+  const { address, symbol, side, settings, spotPriceUsd, liquidityUsd } = params;
+  const effectiveSide: 'BUY' | 'SELL' =
+    settings.activeOrderType === 'BUY_THE_DIP' ? 'BUY' : side;
+  const est = computeOrderTicketEstimate({
+    settings,
+    side: effectiveSide,
+    spotPriceUsd,
+    liquidityUsd,
+  });
+  const impactFactor = est.estimatedImpactPct / 100;
+  const fillMultiplier = effectiveSide === 'BUY' ? 1 + impactFactor : Math.max(0.01, 1 - impactFactor);
+  const estimatedFillPriceUsd = Number(
+    Math.max(1e-9, est.triggerPriceUsd * fillMultiplier).toPrecision(6)
+  );
+  const estimatedTokenQty =
+    estimatedFillPriceUsd > 0 ? Math.round((settings.positionSizeUsd / estimatedFillPriceUsd) * 100) / 100 : 0;
+
+  return {
+    id: `sim_fx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    address,
+    symbol,
+    side: effectiveSide,
+    orderType: settings.activeOrderType,
+    limitKind: settings.activeOrderType === 'LIMIT' ? settings.limitKind : undefined,
+    sizeUsd: settings.positionSizeUsd,
+    triggerPriceUsd: est.triggerPriceUsd,
+    estimatedFillPriceUsd,
+    estimatedTokenQty,
+    estimatedImpactPct: est.estimatedImpactPct,
+    priorityFeeSol: est.priorityFeeSol,
+    slippagePct: Number((settings.slippageBps / 100).toFixed(2)),
+    mevProtection: settings.mevProtection,
+    simulatedAtMs: Date.now(),
+    note: 'Local simulation only — no wallet connected or live transaction sent.',
+  };
 }
 
 export function assessSlippageRisk(slippageBps: number): {

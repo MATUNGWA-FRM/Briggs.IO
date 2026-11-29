@@ -5,6 +5,8 @@ import {
   BrainCircuit,
   ChevronDown,
   ChevronRight,
+  FlaskConical,
+  Lock,
   Palette,
   Plus,
   Radio,
@@ -16,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { ExecutionSettings } from '../shared/executionConfig';
 import type { LayoutPresetId, WorkspaceLayoutState, WorkspaceTabId } from '../shared/layoutConfig';
 import type { NotificationPrefs } from '../shared/notificationConfig';
 import {
@@ -94,6 +97,10 @@ interface SettingsObservabilityModalProps {
   activeSymbol?: string;
   mlModelVersion?: string;
   onOpenMlCenter?: () => void;
+  executionSettings: ExecutionSettings;
+  onChangeExecutionSettings: (next: ExecutionSettings) => void;
+  stagedOrdersCount?: number;
+  onClearStagedOrders?: () => void;
 }
 
 const INDICATOR_GROUPS: Array<{
@@ -150,7 +157,7 @@ const NAV_ITEMS: Array<{
   {
     id: 'ADVANCED',
     label: 'Advanced',
-    subtitle: 'Appearance, themes, typography & layout',
+    subtitle: 'Appearance, themes, layout & simulation',
     icon: <Palette className="w-3.5 h-3.5 shrink-0" />,
   },
 ];
@@ -191,6 +198,10 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
   activeSymbol,
   mlModelVersion,
   onOpenMlCenter,
+  executionSettings,
+  onChangeExecutionSettings,
+  stagedOrdersCount = 0,
+  onClearStagedOrders,
 }) => {
   const [tab, setTab] = useState<SettingsTabId>('GENERAL');
   const [socialSubView, setSocialSubView] = useState<SocialSubView>('SIGNAL');
@@ -365,7 +376,7 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
                       }}
                       className="font-mono text-[10px] text-[#C4B5FD] hover:underline whitespace-nowrap shrink-0"
                     >
-                      Customize Theme &amp; Layout →
+                      Customize Theme, Layout &amp; Simulation →
                     </button>
                   </div>
                 </div>
@@ -1364,16 +1375,16 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
               </div>
             )}
 
-            {/* 6. ADVANCED TAB (Appearance & Themes + Workspace Layout & Panels — single source, zero duplication) */}
+            {/* 6. ADVANCED TAB (Appearance & Themes + Workspace Layout & Simulation Ticket) */}
             {tab === 'ADVANCED' && (
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1E2330]">
                   <div>
                     <h3 className="font-display text-sm font-semibold text-slate-100">
-                      Advanced Appearance &amp; Layout
+                      Advanced Appearance, Layout &amp; Simulation
                     </h3>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Themes, color swatches, UI scaling, subtle background pattern, and workspace panel controls.
+                      Themes, color swatches, UI scaling, workspace panel toggles, and Demo Execution Ticket preferences.
                     </p>
                   </div>
 
@@ -1406,7 +1417,7 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Layout &amp; Panels
+                      Layout &amp; Simulation
                     </button>
                   </div>
                 </div>
@@ -1421,13 +1432,100 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
                     onResetDefaultColors={onResetDefaultColors}
                   />
                 ) : (
-                  <LayoutSettingsPanel
-                    layout={layout}
-                    onApplyPreset={onApplyPreset}
-                    onTogglePanel={onTogglePanel}
-                    onToggleTab={onToggleTab}
-                    onResetLayout={onResetLayout}
-                  />
+                  <div className="space-y-5">
+                    {/* Nested Trading Simulation Ticket Preferences */}
+                    <div className="p-4 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <FlaskConical className="w-3.5 h-3.5 text-[#9D7BFF] shrink-0" />
+                            <h4 className="font-display font-semibold text-slate-100">
+                              Simulation Execution Ticket
+                            </h4>
+                            <span className="font-mono text-[10px] text-[#00E599]">
+                              · Demo Only
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                            Show or hide the Fast Execution Ticket inside the right Risk &amp; Score panel. Brigg.AI focuses on token analysis, so all ticket actions run locally in Simulation mode.
+                          </p>
+                        </div>
+
+                        {stagedOrdersCount > 0 && onClearStagedOrders && (
+                          <button
+                            type="button"
+                            onClick={onClearStagedOrders}
+                            className="px-2.5 py-1 rounded-sm border border-[#1E2330] bg-[#12151E] hover:border-[#FF4D6A]/50 text-[11px] font-mono text-slate-300 hover:text-[#FF8599] inline-flex items-center gap-1 shrink-0"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Clear Sim Orders ({stagedOrdersCount})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#1E2330]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeExecutionSettings({
+                              ...executionSettings,
+                              showExecutionTicket: !executionSettings.showExecutionTicket,
+                            })
+                          }
+                          aria-pressed={executionSettings.showExecutionTicket}
+                          className={`p-3 rounded-sm border text-left transition-colors ${
+                            executionSettings.showExecutionTicket
+                              ? 'border-[#7C5CFF]/55 bg-[#7C5CFF]/10'
+                              : 'border-[#1E2330] bg-[#0C0E14]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-100">
+                              Show Execution Ticket in Right Panel
+                            </span>
+                            <span
+                              className={`font-mono text-[10px] font-semibold ${
+                                executionSettings.showExecutionTicket
+                                  ? 'text-[#00E599]'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {executionSettings.showExecutionTicket ? 'ON' : 'OFF'}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-1">
+                            {executionSettings.showExecutionTicket
+                              ? 'Visible in Simulation Mode for order sizing, slippage & stop/target previews.'
+                              : 'Hidden for pure token-analysis focus inside the right Intelligence panel.'}
+                          </div>
+                        </button>
+
+                        <div
+                          aria-label="Execution mode status"
+                          className="p-3 rounded-sm border border-[#1E2330] bg-[#0C0E14] flex flex-col justify-between gap-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-200">Execution Mode</span>
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-amber-300">
+                              <Lock className="w-3 h-3" />
+                              Demo / Simulation Only
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Locked to local simulation while Brigg.AI operates as an analysis-only platform (no live wallet or on-chain fills).
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <LayoutSettingsPanel
+                      layout={layout}
+                      onApplyPreset={onApplyPreset}
+                      onTogglePanel={onTogglePanel}
+                      onToggleTab={onToggleTab}
+                      onResetLayout={onResetLayout}
+                    />
+                  </div>
                 )}
               </div>
             )}
