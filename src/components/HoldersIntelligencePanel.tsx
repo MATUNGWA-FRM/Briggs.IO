@@ -31,7 +31,7 @@ export const HoldersIntelligencePanel: React.FC<HoldersIntelligencePanelProps> =
   };
 
   return (
-    <div className="space-y-5 text-xs">
+    <div data-tutorial-target="holders-tab-panel" className="space-y-5 text-xs">
       {/* Summary Cards: Holders, Snipers, Insiders, Bundles */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="p-3 rounded border border-[#1E2330] bg-[#0C0E14]">

@@ -184,7 +184,7 @@ export const BottomUtilityBar: React.FC<BottomUtilityBarProps> = ({
   const workspaceTab = activeUtility ? tabForUtility(activeUtility) : null;
 
   return (
-    <div className="shrink-0 relative z-30">
+    <div data-tutorial-target="bottom-utility-bar" className="shrink-0 relative z-30">
       {/* Expandable Bottom Utility Drawer */}
       {activeUtility && (
         <div className="border-t border-[#7C5CFF]/50 bg-[#08090D] shadow-2xl flex flex-col max-h-[46vh]">

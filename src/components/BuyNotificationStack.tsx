@@ -61,6 +61,7 @@ export const BuyNotificationStack: React.FC<BuyNotificationStackProps> = ({
 
   return (
     <div
+      data-tutorial-target="buy-popup-toast"
       className={`fixed ${POSITION_CLASSES[position]} z-50 w-80 max-w-[calc(100vw-1.5rem)] flex ${
         isTop ? 'flex-col' : 'flex-col-reverse'
       } gap-2 pointer-events-none`}

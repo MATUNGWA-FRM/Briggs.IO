@@ -152,6 +152,7 @@ export const MlSidePanel: React.FC<MlSidePanelProps> = ({
 
   return (
     <aside
+      data-tutorial-target="ml-side-panel"
       aria-label="ML Reference and Explanations Side Layout"
       className={`flex flex-col border border-slate-800 bg-[#0E121B] rounded shrink-0 transition-all duration-150 ${
         expanded ? 'w-full xl:w-[560px] 2xl:w-[620px]' : 'w-full xl:w-[370px] 2xl:w-[410px]'

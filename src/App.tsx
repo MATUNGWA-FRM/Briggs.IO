@@ -41,6 +41,8 @@ import { SettingsObservabilityModal } from './components/SettingsObservabilityMo
 import { SocialNarrativePanel } from './components/SocialNarrativePanel';
 import { TokenScanner } from './components/TokenScanner';
 import { TopBar } from './components/TopBar';
+import { TutorialLibraryModal } from './components/TutorialLibraryModal';
+import { TutorialPlayerOverlay } from './components/TutorialPlayerOverlay';
 import type { BubbleMapNode, BubbleMapPayload } from './server/graph/bubbleMapBuilder';
 import {
   clampNumber,
@@ -115,6 +117,25 @@ import {
   upsertWatchlistItem,
   type WatchlistItem,
 } from './shared/watchlistConfig';
+import {
+  DEFAULT_TUTORIAL_PROGRESS,
+  loadTutorialPrefs,
+  loadTutorialProgress,
+  saveTutorialPrefs,
+  saveTutorialProgress,
+  type TutorialChapterScript,
+  type TutorialProgressState,
+  type TutorialUiAction,
+  type TutorialUserPrefs,
+} from './shared/tutorialCatalog';
+import { playPadreNotificationSound } from './shared/tutorialAudio';
+import {
+  cancelTutorialSpeech,
+  getAvailableTutorialVoices,
+  isSpeechSupported,
+  pickDefaultVoiceURI,
+  type VoiceOption,
+} from './shared/tutorialSpeech';
 import type {
   AlertEvent,
   AlertRule,
@@ -283,6 +304,27 @@ export default function App() {
   const [toastNowMs, setToastNowMs] = useState<number>(() => Date.now());
   const lastBuyToastMsRef = useRef<number>(0);
 
+  // Real-UI Video Tutorial System State (scripts lazy-loaded on demand)
+  const [tutorialLibraryOpen, setTutorialLibraryOpen] = useState(false);
+  const [activeTutorialScript, setActiveTutorialScript] = useState<TutorialChapterScript | null>(null);
+  const [tutorialLoading, setTutorialLoading] = useState(false);
+  const [tutorialInitialSec, setTutorialInitialSec] = useState(0);
+  const [tutorialPrefs, setTutorialPrefs] = useState<TutorialUserPrefs>(() => loadTutorialPrefs());
+  const [tutorialProgress, setTutorialProgress] = useState<TutorialProgressState>(() =>
+    loadTutorialProgress()
+  );
+  const [availableVoices, setAvailableVoices] = useState<VoiceOption[]>([]);
+  const [tutorialRequestedSettingsTab, setTutorialRequestedSettingsTab] = useState<
+    'GENERAL' | 'SOCIAL_ENGINE' | 'INDICATOR' | 'ML' | 'MANUAL' | 'ADVANCED' | null
+  >(null);
+  const [tutorialScoreExpand, setTutorialScoreExpand] = useState<boolean | null>(null);
+  const tutorialSnapshotRef = useRef<{
+    activeView: 'TERMINAL' | 'MODEL_CENTER';
+    mode: BriggMode;
+    activeTab: WorkspaceTabId;
+    liveSignalEnabled: boolean;
+  } | null>(null);
+
   // Persist layout, appearance, theme colors, execution presets, chart markers, glossary & preferences to localStorage
   useEffect(() => {
     saveLayout(layout);
@@ -337,6 +379,33 @@ export default function App() {
   useEffect(() => {
     saveChartAiOverlaySettings(aiOverlaySettings);
   }, [aiOverlaySettings]);
+
+  useEffect(() => {
+    saveTutorialPrefs(tutorialPrefs);
+  }, [tutorialPrefs]);
+
+  useEffect(() => {
+    saveTutorialProgress(tutorialProgress);
+  }, [tutorialProgress]);
+
+  // Populate changeable platform voices when available
+  useEffect(() => {
+    if (!isSpeechSupported()) return;
+    const refreshVoices = () => {
+      const list = getAvailableTutorialVoices();
+      setAvailableVoices(list);
+      if (list.length > 0) {
+        setTutorialPrefs((prev) =>
+          prev.voiceURI ? prev : { ...prev, voiceURI: pickDefaultVoiceURI(list, prev.subtitleLang) }
+        );
+      }
+    };
+    refreshVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+    };
+  }, []);
 
   // Auto-update Glossary whenever new trading/slang words appear in live analysis or social feeds
   const syncGlossaryFromContext = useCallback(() => {
@@ -798,6 +867,13 @@ export default function App() {
               setBuyNotifications((prev) =>
                 [nextNotice, ...pruneExpiredBuyNotifications(prev, now)].slice(0, 20)
               );
+              if (notificationPrefs.popupsEnabled && notificationPrefs.soundEnabled) {
+                playPadreNotificationSound({
+                  volume: notificationPrefs.soundVolume,
+                  muted: false,
+                  chimeId: notificationPrefs.chimeId,
+                });
+              }
             }
           }
         }
@@ -815,7 +891,18 @@ export default function App() {
       es.removeEventListener('tick', onTick);
       es.close();
     };
-  }, [selectedAddress, timeframe, streaming, activeView, socialStreaming, notificationPrefs.popupsEnabled, signalThresholds]);
+  }, [
+    selectedAddress,
+    timeframe,
+    streaming,
+    activeView,
+    socialStreaming,
+    notificationPrefs.popupsEnabled,
+    notificationPrefs.soundEnabled,
+    notificationPrefs.soundVolume,
+    notificationPrefs.chimeId,
+    signalThresholds,
+  ]);
 
   const handleTokenSearch = (queryOrAddress: string) => {
     const clean = queryOrAddress.trim();
@@ -889,6 +976,158 @@ export default function App() {
     setCopiedCa(true);
     setTimeout(() => setCopiedCa(false), 1500);
   };
+
+  // Lazy-load selected tutorial chapter script only when user opens it
+  const handleStartTutorialChapter = useCallback(
+    async (chapterId: string, resumeFromSaved = false) => {
+      if (!tutorialSnapshotRef.current) {
+        tutorialSnapshotRef.current = {
+          activeView,
+          mode,
+          activeTab: layout.activeTab,
+          liveSignalEnabled: liveSignalSettings.enabled,
+        };
+      } else {
+        const snap = tutorialSnapshotRef.current;
+        setLiveSignalSettings((prev) =>
+          prev.enabled === snap.liveSignalEnabled ? prev : { ...prev, enabled: snap.liveSignalEnabled }
+        );
+      }
+      setTutorialScoreExpand(null);
+      setTutorialRequestedSettingsTab(null);
+      setTutorialLibraryOpen(false);
+      setTutorialLoading(true);
+      try {
+        const { loadTutorialChapterScript } = await import('./shared/tutorialScripts');
+        const script = await loadTutorialChapterScript(chapterId);
+        const saved = tutorialProgress.lastPositionByChapter[script.id] || 0;
+        const startSec =
+          resumeFromSaved && saved > 1 && saved < script.durationSec - 1 ? saved : 0;
+        setTutorialInitialSec(startSec);
+        setActiveTutorialScript(script);
+        setTutorialProgress((prev) => ({
+          ...prev,
+          lastChapterId: script.id,
+        }));
+      } finally {
+        setTutorialLoading(false);
+      }
+    },
+    [activeView, mode, layout.activeTab, liveSignalSettings.enabled, tutorialProgress.lastPositionByChapter]
+  );
+
+  const handleSaveTutorialPosition = useCallback(
+    (chapterId: string, sec: number, completed: boolean) => {
+      setTutorialProgress((prev) => {
+        const nextCompleted =
+          completed && !prev.completedIds.includes(chapterId)
+            ? [...prev.completedIds, chapterId]
+            : prev.completedIds;
+        return {
+          ...prev,
+          lastChapterId: chapterId,
+          completedIds: nextCompleted,
+          lastPositionByChapter: {
+            ...prev.lastPositionByChapter,
+            [chapterId]: Math.round(sec),
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const handleCloseTutorial = useCallback(() => {
+    cancelTutorialSpeech();
+    setActiveTutorialScript(null);
+    setAlertsOpen(false);
+    setSettingsOpen(false);
+    setTutorialRequestedSettingsTab(null);
+    setTutorialScoreExpand(null);
+    const snap = tutorialSnapshotRef.current;
+    if (snap) {
+      setActiveView(snap.activeView);
+      setMode(snap.mode);
+      setLayout((prev) => ({ ...prev, activeTab: snap.activeTab }));
+      setLiveSignalSettings((prev) =>
+        prev.enabled === snap.liveSignalEnabled ? prev : { ...prev, enabled: snap.liveSignalEnabled }
+      );
+      tutorialSnapshotRef.current = null;
+    }
+  }, []);
+
+  const handleExecuteTutorialUiActions = useCallback(
+    (actions: TutorialUiAction[]) => {
+      for (const act of actions) {
+        switch (act.type) {
+          case 'SET_VIEW':
+            setActiveView(act.view);
+            break;
+          case 'SET_MODE':
+            setMode(act.mode);
+            break;
+          case 'OPEN_TAB':
+            handleOpenTab(act.tabId as WorkspaceTabId);
+            break;
+          case 'CLOSE_DRAWERS':
+            setAlertsOpen(false);
+            setSettingsOpen(false);
+            setTutorialRequestedSettingsTab(null);
+            break;
+          case 'OPEN_SETTINGS':
+            setAlertsOpen(false);
+            setSettingsOpen(true);
+            if (act.tab) setTutorialRequestedSettingsTab(act.tab);
+            break;
+          case 'OPEN_ALERTS':
+            setSettingsOpen(false);
+            setAlertsOpen(true);
+            break;
+          case 'EXPAND_SCORE_ANALYSIS':
+            setTutorialScoreExpand(act.expanded);
+            break;
+          case 'PREVIEW_LIVE_SIGNAL':
+            setLiveSignalSettings((prev) =>
+              prev.enabled === act.enabled ? prev : { ...prev, enabled: act.enabled }
+            );
+            break;
+          case 'TRIGGER_DEMO_NOTIFICATION': {
+            const now = Date.now();
+            setToastNowMs(now);
+            const demoSymbol = analysisRef.current?.forensics.symbol || 'BONK';
+            const demoAddress = analysisRef.current?.forensics.address || selectedAddressRef.current;
+            const demoPrice = analysisRef.current?.forensics.price_usd || 0.0000241;
+            const demoItem: BuyNotificationItem = {
+              id: `tutorial_demo_${now}`,
+              address: demoAddress,
+              symbol: demoSymbol,
+              price_usd: demoPrice,
+              amount_usd: 1250,
+              maker_short: 'Tutorial Demo',
+              source: 'LIVE_DEXSCREENER',
+              created_at_ms: now,
+              popup_expires_at_ms: now + BUY_POPUP_TTL_MS + 2500,
+              expires_at_ms: now + BUY_NOTIFICATION_TTL_MS,
+              popup_dismissed: false,
+            };
+            setBuyNotifications((prev) =>
+              [demoItem, ...pruneExpiredBuyNotifications(prev, now)].slice(0, 20)
+            );
+            if (act.playSound) {
+              playPadreNotificationSound({
+                volume: tutorialPrefs.volume,
+                muted: tutorialPrefs.muted,
+                chimeId: notificationPrefs.chimeId,
+                bypassThrottle: true,
+              });
+            }
+            break;
+          }
+        }
+      }
+    },
+    [tutorialPrefs.volume, tutorialPrefs.muted, notificationPrefs.chimeId]
+  );
 
   const unreadAlertsCount = alertEvents.filter((e) => !e.acknowledged).length;
 
@@ -983,7 +1222,7 @@ export default function App() {
           )}
 
           {/* Center: Padre Token Header + Resizable Chart + Modular Tabbed Workspace */}
-          <div className="flex-1 flex flex-col min-w-0 lg:overflow-y-auto bg-[#08090D]">
+          <div data-tutorial-target="chart-panel" className="flex-1 flex flex-col min-w-0 lg:overflow-y-auto bg-[#08090D]">
             {errorBanner && (
               <div className="m-3 px-3 py-2 rounded-sm border border-[#FF4D6A]/40 bg-[#FF4D6A]/10 text-xs text-rose-200">
                 {errorBanner}
@@ -1045,7 +1284,10 @@ export default function App() {
             ) : analysis ? (
               <>
                 {/* Padre-Style Token Header Strip */}
-                <div className="px-3 py-2 border-b border-[#1E2330] bg-[#0C0E14] flex flex-wrap items-center justify-between gap-3">
+                <div
+                  data-tutorial-target="token-header-strip"
+                  className="px-3 py-2 border-b border-[#1E2330] bg-[#0C0E14] flex flex-wrap items-center justify-between gap-3"
+                >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="w-8 h-8 rounded-sm border border-[#7C5CFF]/50 bg-[#7C5CFF]/20 text-[#C4B5FD] font-mono font-bold text-xs flex items-center justify-center shrink-0">
                       {analysis.forensics.symbol.replace('$', '').slice(0, 3)}
@@ -1205,7 +1447,10 @@ export default function App() {
                 {/* Modular, Add/Remove/Toggleable Bottom Intelligence Dock */}
                 {layout.showLowerPanel && (
                   <div className="flex flex-col flex-1 min-h-0">
-                    <div className="border-b border-[#1E2330] bg-[#0C0E14] px-3 py-1 flex items-center justify-between gap-2 shrink-0">
+                    <div
+                      data-tutorial-target="workspace-tabs"
+                      className="border-b border-[#1E2330] bg-[#0C0E14] px-3 py-1 flex items-center justify-between gap-2 shrink-0"
+                    >
                       <div className="flex items-center gap-1 overflow-x-auto min-w-0">
                         {layout.openTabs.map((id) => {
                           const meta = WORKSPACE_TABS_META.find((t) => t.id === id);
@@ -1472,6 +1717,7 @@ export default function App() {
                 onRemoveStagedOrder={(id) =>
                   setStagedOrders((prev) => prev.filter((o) => o.id !== id))
                 }
+                tutorialForceExpandAnalysis={tutorialScoreExpand}
               />
             </>
           )}
@@ -1554,7 +1800,56 @@ export default function App() {
         onChangeExecutionSettings={setExecutionSettings}
         stagedOrdersCount={stagedOrders.length}
         onClearStagedOrders={() => setStagedOrders([])}
+        requestedTab={tutorialRequestedSettingsTab}
+        tutorialProgress={tutorialProgress}
+        tutorialPrefs={tutorialPrefs}
+        onChangeTutorialPrefs={setTutorialPrefs}
+        tutorialVoices={availableVoices}
+        onStartTutorialChapter={handleStartTutorialChapter}
+        onResetTutorialProgress={() =>
+          setTutorialProgress({ ...DEFAULT_TUTORIAL_PROGRESS, lastPositionByChapter: {} })
+        }
       />
+
+      <TutorialLibraryModal
+        open={tutorialLibraryOpen}
+        onClose={() => {
+          setTutorialLibraryOpen(false);
+          if (!activeTutorialScript) {
+            handleCloseTutorial();
+          }
+        }}
+        progress={tutorialProgress}
+        prefs={tutorialPrefs}
+        onChangePrefs={setTutorialPrefs}
+        voices={availableVoices}
+        onStartChapter={handleStartTutorialChapter}
+        onResetProgress={() =>
+          setTutorialProgress({ ...DEFAULT_TUTORIAL_PROGRESS, lastPositionByChapter: {} })
+        }
+        notificationChimeId={notificationPrefs.chimeId}
+      />
+
+      {(activeTutorialScript || tutorialLoading) && (
+        <TutorialPlayerOverlay
+          script={activeTutorialScript}
+          loading={tutorialLoading}
+          initialElapsedSec={tutorialInitialSec}
+          prefs={tutorialPrefs}
+          onChangePrefs={setTutorialPrefs}
+          voices={availableVoices}
+          progress={tutorialProgress}
+          onSavePosition={handleSaveTutorialPosition}
+          onSelectChapter={(id, resume) => handleStartTutorialChapter(id, resume)}
+          onOpenLibrary={() => {
+            cancelTutorialSpeech();
+            setActiveTutorialScript(null);
+            setTutorialLibraryOpen(true);
+          }}
+          onClose={handleCloseTutorial}
+          onExecuteUiActions={handleExecuteTutorialUiActions}
+        />
+      )}
 
       <BuyNotificationStack
         notifications={buyNotifications}

@@ -543,6 +543,7 @@ export const ModelUpdateCenter: React.FC = () => {
 
             {/* 2. Compact Interactive 7-Stage ML Pipeline */}
             <section
+              data-tutorial-target="ml-pipeline-bar"
               aria-label="ML Pipeline"
               className="p-3.5 rounded border border-slate-800 bg-[#111622] space-y-2.5"
             >

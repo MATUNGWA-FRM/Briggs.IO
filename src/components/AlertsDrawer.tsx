@@ -74,7 +74,10 @@ export const AlertsDrawer: React.FC<AlertsDrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
-      <div className="w-full max-w-md bg-[#0C0E14] border-l border-[#1E2330] h-full flex flex-col text-xs">
+      <div
+        data-tutorial-target="alerts-drawer-panel"
+        className="w-full max-w-md bg-[#0C0E14] border-l border-[#1E2330] h-full flex flex-col text-xs"
+      >
         <div className="p-4 border-b border-[#1E2330] flex items-center justify-between">
           <div>
             <h2 className="font-display text-sm font-bold text-slate-100">

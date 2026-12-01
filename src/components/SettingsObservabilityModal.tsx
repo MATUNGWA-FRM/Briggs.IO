@@ -43,6 +43,8 @@ import type {
   ScannerFunnelStats,
   SystemObservability,
 } from '../shared/types';
+import type { TutorialProgressState, TutorialUserPrefs } from '../shared/tutorialCatalog';
+import type { VoiceOption } from '../shared/tutorialSpeech';
 import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
 import { LayoutSettingsPanel } from './LayoutCustomizer';
 import { NotificationSettingsControls } from './NotificationSettingsControls';
@@ -102,6 +104,13 @@ interface SettingsObservabilityModalProps {
   onChangeExecutionSettings: (next: ExecutionSettings) => void;
   stagedOrdersCount?: number;
   onClearStagedOrders?: () => void;
+  requestedTab?: SettingsTabId | null;
+  tutorialProgress?: TutorialProgressState;
+  tutorialPrefs?: TutorialUserPrefs;
+  onChangeTutorialPrefs?: (next: TutorialUserPrefs) => void;
+  tutorialVoices?: VoiceOption[];
+  onStartTutorialChapter?: (chapterId: string, resumeFromSaved?: boolean) => void;
+  onResetTutorialProgress?: () => void;
 }
 
 const INDICATOR_GROUPS: Array<{
@@ -203,6 +212,13 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
   onChangeExecutionSettings,
   stagedOrdersCount = 0,
   onClearStagedOrders,
+  requestedTab,
+  tutorialProgress,
+  tutorialPrefs,
+  onChangeTutorialPrefs,
+  tutorialVoices,
+  onStartTutorialChapter,
+  onResetTutorialProgress,
 }) => {
   const [tab, setTab] = useState<SettingsTabId>('GENERAL');
   const [socialSubView, setSocialSubView] = useState<SocialSubView>('SIGNAL');
@@ -221,6 +237,12 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
   const [newTerm, setNewTerm] = useState('');
   const [newDef, setNewDef] = useState('');
   const [newCaveat, setNewCaveat] = useState('');
+
+  useEffect(() => {
+    if (requestedTab) {
+      setTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -290,6 +312,7 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
         <div className="flex-1 min-h-0 flex flex-col sm:flex-row">
           {/* Classic Left Sidebar Navigation (Single-tier on desktop & horizontal strip on mobile) */}
           <nav
+            data-tutorial-target="settings-nav"
             aria-label="Settings sections"
             className="sm:w-48 shrink-0 border-b sm:border-b-0 sm:border-r border-[#1E2330] bg-[#08090D] p-2.5 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto"
           >
@@ -314,7 +337,7 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
           </nav>
 
           {/* Main Settings Content Viewport */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
+          <div data-tutorial-target="settings-body" className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
             {/* 1. GENERAL TAB */}
             {tab === 'GENERAL' && (
               <div className="space-y-5">
@@ -1245,7 +1268,22 @@ export const SettingsObservabilityModal: React.FC<SettingsObservabilityModalProp
                 </div>
 
                 {manualSubView === 'GUIDE' ? (
-                  <TerminalGuidePanel />
+                  <TerminalGuidePanel
+                    tutorialProgress={tutorialProgress}
+                    tutorialPrefs={tutorialPrefs}
+                    onChangeTutorialPrefs={onChangeTutorialPrefs}
+                    tutorialVoices={tutorialVoices}
+                    onStartTutorialChapter={
+                      onStartTutorialChapter
+                        ? (id, resume) => {
+                            onClose();
+                            onStartTutorialChapter(id, resume);
+                          }
+                        : undefined
+                    }
+                    onResetTutorialProgress={onResetTutorialProgress}
+                    notificationChimeId={notificationPrefs.chimeId}
+                  />
                 ) : (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

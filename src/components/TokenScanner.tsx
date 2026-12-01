@@ -126,6 +126,7 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
 
   return (
     <aside
+      data-tutorial-target="scanner-panel"
       style={widthPx ? ({ '--panel-w': `${widthPx}px` } as React.CSSProperties) : undefined}
       className="w-full lg:w-[var(--panel-w,310px)] border-r border-[#1E2330] bg-[#0C0E14] flex flex-col shrink-0 lg:h-full max-h-[340px] lg:max-h-none overflow-hidden"
     >
@@ -136,7 +137,10 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
             <h2 className="font-display text-xs font-bold uppercase tracking-wider text-slate-200">
               Trenches · {mode === 'SHITCOIN' ? 'Shitcoins ≤3d' : 'Memecoins >1mo'}
             </h2>
-            <p className="text-[11px] text-slate-400 font-mono tabular-nums truncate">
+            <p
+              data-tutorial-target="scanner-funnel"
+              className="text-[11px] text-slate-400 font-mono tabular-nums truncate"
+            >
               {funnel
                 ? `${funnel.discovered_count} disc → ${funnel.quality_candidates_count} qual → ${visibleTokens.length} shown${
                     funnel.excluded_or_dump_count ? ` (${funnel.excluded_or_dump_count} filtered)` : ''
@@ -236,7 +240,12 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
         </div>
 
         {/* Trenches Lifecycle Stages: All | New | Almost Bonded | Migrated */}
-        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Trenches Lifecycle Stage">
+        <div
+          data-tutorial-target="scanner-stages"
+          className="grid grid-cols-4 gap-1"
+          role="group"
+          aria-label="Trenches Lifecycle Stage"
+        >
           {STAGE_TABS.map((st) => {
             const active = stageFilter === st.id;
             return (
@@ -292,7 +301,7 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
       </div>
 
       {/* Dense Padre Trenches Pair List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-[#1E2330]/70">
+      <div data-tutorial-target="scanner-list" className="flex-1 overflow-y-auto divide-y divide-[#1E2330]/70">
         {loading && visibleTokens.length === 0 ? (
           <div className="p-3 space-y-2">
             {[1, 2, 3, 4, 5, 6].map((i) => (

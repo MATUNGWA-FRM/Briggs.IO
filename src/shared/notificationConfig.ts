@@ -9,9 +9,39 @@ export type NotificationPosition =
   | 'BOTTOM_LEFT'
   | 'BOTTOM_RIGHT';
 
+export type NotificationChimeId =
+  | 'PADRE_DOUBLE'
+  | 'TRENCH_PING'
+  | 'SNIPER_CHORD'
+  | 'COIN_DROP'
+  | 'ALPHA_CHIME'
+  | 'STEALTH_TICK'
+  | 'DRAGON'
+  | 'WIND'
+  | 'GUNSHOT';
+
+export const NOTIFICATION_CHIME_OPTIONS: Array<{
+  id: NotificationChimeId;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'PADRE_DOUBLE', label: 'Padre Classic', desc: 'Crisp G5->D6 double bell (~280ms)' },
+  { id: 'TRENCH_PING', label: 'Trench Radar', desc: 'Single sharp sonar ping (~220ms)' },
+  { id: 'SNIPER_CHORD', label: 'Sniper Arp', desc: 'Fast 3-note ascending triad (~310ms)' },
+  { id: 'COIN_DROP', label: 'Token Drop', desc: 'Bright metallic plink (~250ms)' },
+  { id: 'ALPHA_CHIME', label: 'Alpha Warm', desc: 'Soft harmonic chime (~320ms)' },
+  { id: 'STEALTH_TICK', label: 'Stealth Tick', desc: 'Minimal soft desk click (~120ms)' },
+  { id: 'DRAGON', label: 'Dragon', desc: 'Deep resonant roar swell (~380ms)' },
+  { id: 'WIND', label: 'Wind', desc: 'Airy filtered breeze sweep (~340ms)' },
+  { id: 'GUNSHOT', label: 'Gunshot', desc: 'Sharp punchy snap (~190ms)' },
+];
+
 export interface NotificationPrefs {
   popupsEnabled: boolean;
   position: NotificationPosition;
+  soundEnabled: boolean;
+  soundVolume: number;
+  chimeId: NotificationChimeId;
 }
 
 export const NOTIFICATION_PREFS_STORAGE_KEY = 'brigg_notification_prefs_v1';
@@ -19,6 +49,9 @@ export const NOTIFICATION_PREFS_STORAGE_KEY = 'brigg_notification_prefs_v1';
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   popupsEnabled: true,
   position: 'BOTTOM_RIGHT',
+  soundEnabled: true,
+  soundVolume: 0.7,
+  chimeId: 'PADRE_DOUBLE',
 };
 
 export const NOTIFICATION_POSITION_OPTIONS: Array<{
@@ -39,9 +72,25 @@ const VALID_POSITIONS = new Set<NotificationPosition>([
   'BOTTOM_RIGHT',
 ]);
 
+const VALID_CHIMES = new Set<NotificationChimeId>([
+  'PADRE_DOUBLE',
+  'TRENCH_PING',
+  'SNIPER_CHORD',
+  'COIN_DROP',
+  'ALPHA_CHIME',
+  'STEALTH_TICK',
+  'DRAGON',
+  'WIND',
+  'GUNSHOT',
+]);
+
 export function sanitizeNotificationPrefs(raw: unknown): NotificationPrefs {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_NOTIFICATION_PREFS };
   const obj = raw as Partial<NotificationPrefs>;
+  const volRaw =
+    typeof obj.soundVolume === 'number' && Number.isFinite(obj.soundVolume)
+      ? obj.soundVolume
+      : DEFAULT_NOTIFICATION_PREFS.soundVolume;
   return {
     popupsEnabled:
       typeof obj.popupsEnabled === 'boolean'
@@ -51,6 +100,15 @@ export function sanitizeNotificationPrefs(raw: unknown): NotificationPrefs {
       obj.position && VALID_POSITIONS.has(obj.position)
         ? obj.position
         : DEFAULT_NOTIFICATION_PREFS.position,
+    soundEnabled:
+      typeof obj.soundEnabled === 'boolean'
+        ? obj.soundEnabled
+        : DEFAULT_NOTIFICATION_PREFS.soundEnabled,
+    soundVolume: Math.max(0, Math.min(1, volRaw)),
+    chimeId:
+      obj.chimeId && VALID_CHIMES.has(obj.chimeId)
+        ? obj.chimeId
+        : DEFAULT_NOTIFICATION_PREFS.chimeId,
   };
 }
 

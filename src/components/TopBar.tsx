@@ -106,7 +106,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="h-12 border-b border-[#1E2330] bg-[#0C0E14] px-3 flex items-center justify-between gap-3 shrink-0">
       {/* Brand Zone — Padre Terminal Styling */}
-      <div className="flex items-center gap-4 shrink-0">
+      <div data-tutorial-target="top-bar-brand" className="flex items-center gap-4 shrink-0">
         <button
           type="button"
           onClick={() => onViewChange('TERMINAL')}
@@ -139,6 +139,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
           <button
             type="button"
+            data-tutorial-target="top-bar-ml-btn"
             onClick={() => onViewChange('MODEL_CENTER')}
             className={`whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-sm flex items-center gap-1.5 transition-colors ${
               activeView === 'MODEL_CENTER'
@@ -154,7 +155,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Controls: Search with CA Auto-Detect, Chain, Mode, Horizon */}
       <div className="flex items-center gap-2 flex-1 justify-center max-w-4xl min-w-0">
-        <form onSubmit={handleSubmit} className="relative flex-1 max-w-md min-w-[160px]">
+        <form onSubmit={handleSubmit} data-tutorial-target="top-bar-search" className="relative flex-1 max-w-md min-w-[160px]">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={inputRef}
@@ -183,7 +184,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           SOL
         </div>
 
-        <div className="flex items-center bg-[#07080C] border border-[#1E2330] rounded-sm p-0.5 shrink-0" role="group" aria-label="Analytical Mode">
+        <div
+          data-tutorial-target="top-bar-mode"
+          className="flex items-center bg-[#07080C] border border-[#1E2330] rounded-sm p-0.5 shrink-0"
+          role="group"
+          aria-label="Analytical Mode"
+        >
           <button
             type="button"
             onClick={() => onModeChange('SHITCOIN')}
@@ -265,6 +271,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
+          data-tutorial-target="top-bar-alerts-btn"
           onClick={onOpenAlerts}
           className="relative px-2 py-1 text-xs font-medium text-slate-300 hover:text-white bg-[#12151E] border border-[#1E2330] hover:border-[#2C3448] rounded-sm flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
           aria-label="Open Notification Bar and Alerts"
@@ -281,6 +288,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
+          data-tutorial-target="top-bar-settings-btn"
           onClick={onOpenSettings}
           className="px-2 py-1 text-xs font-medium text-slate-300 hover:text-white bg-[#12151E] border border-[#1E2330] hover:border-[#2C3448] rounded-sm flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
           aria-label="Open Settings Bar (Appearance, Layout, Notifications, Telemetry)"

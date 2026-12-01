@@ -43,7 +43,25 @@ import {
   removeBuyNotificationById,
   type BuyNotificationItem,
 } from '../components/BuyNotificationStack.tsx';
-import { sanitizeNotificationPrefs } from '../shared/notificationConfig.ts';
+import {
+  DEFAULT_NOTIFICATION_PREFS,
+  NOTIFICATION_CHIME_OPTIONS,
+  sanitizeNotificationPrefs,
+} from '../shared/notificationConfig.ts';
+import {
+  DEFAULT_TUTORIAL_PREFS,
+  DEFAULT_TUTORIAL_PROGRESS,
+  loadTutorialPrefs,
+  loadTutorialProgress,
+  SUBTITLE_LANGUAGES,
+  TUTORIAL_CHAPTER_CATALOG,
+} from '../shared/tutorialCatalog.ts';
+import { playPadreNotificationSound } from '../shared/tutorialAudio.ts';
+import {
+  getAvailableTutorialVoices,
+  pickDefaultVoiceURI,
+  speakTutorialNarration,
+} from '../shared/tutorialSpeech.ts';
 import {
   computeMeasureMetrics,
   computeSupplyScale,
@@ -674,12 +692,59 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     // Manual deletion removes target from both pop-up and 2m bar immediately
     expect(removeBuyNotificationById([itemA, itemB], 'buy_2').map((x) => x.id)).toEqual(['buy_1']);
 
-    // Validates 4-corner pop-up screen position preferences
+    // Validates 4-corner pop-up screen position, sound preferences, and 9 Padre/effect chime presets
+    expect(NOTIFICATION_CHIME_OPTIONS).toHaveLength(9);
+    expect(NOTIFICATION_CHIME_OPTIONS.map((c) => c.id)).toEqual([
+      'PADRE_DOUBLE',
+      'TRENCH_PING',
+      'SNIPER_CHORD',
+      'COIN_DROP',
+      'ALPHA_CHIME',
+      'STEALTH_TICK',
+      'DRAGON',
+      'WIND',
+      'GUNSHOT',
+    ]);
     expect(sanitizeNotificationPrefs({ position: 'TOP_LEFT', popupsEnabled: false })).toEqual({
       position: 'TOP_LEFT',
       popupsEnabled: false,
+      soundEnabled: DEFAULT_NOTIFICATION_PREFS.soundEnabled,
+      soundVolume: DEFAULT_NOTIFICATION_PREFS.soundVolume,
+      chimeId: DEFAULT_NOTIFICATION_PREFS.chimeId,
     });
-    expect(sanitizeNotificationPrefs({ position: 'INVALID_POS' }).position).toBe('BOTTOM_RIGHT');
+    expect(
+      sanitizeNotificationPrefs({
+        position: 'INVALID_POS',
+        soundEnabled: false,
+        soundVolume: 4,
+        chimeId: 'DRAGON',
+      })
+    ).toEqual({
+      position: 'BOTTOM_RIGHT',
+      popupsEnabled: true,
+      soundEnabled: false,
+      soundVolume: 1,
+      chimeId: 'DRAGON',
+    });
+    expect(sanitizeNotificationPrefs({ chimeId: 'WIND' }).chimeId).toBe('WIND');
+    expect(sanitizeNotificationPrefs({ chimeId: 'GUNSHOT' }).chimeId).toBe('GUNSHOT');
+    expect(
+      sanitizeNotificationPrefs({ chimeId: 'UNKNOWN_CHIME' as never }).chimeId
+    ).toBe('PADRE_DOUBLE');
+    for (const chime of NOTIFICATION_CHIME_OPTIONS) {
+      expect(() =>
+        playPadreNotificationSound({ chimeId: chime.id, volume: 0.7, bypassThrottle: true })
+      ).not.toThrow();
+    }
+
+    const notifUiSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/NotificationSettingsControls.tsx'),
+      'utf-8'
+    );
+    expect(notifUiSrc).toContain('Notification Ringtone');
+    expect(notifUiSrc).toContain('Popup Position');
+    expect(notifUiSrc).toContain('setRingtoneOpen(false)');
+    expect(notifUiSrc).toContain('setPositionOpen(false)');
   });
 
   it('scales Y-axis between Token Price and Market Cap and computes Measure Rule percentage move', () => {
@@ -2205,5 +2270,112 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     const preds = runBriggEnsembleModels(full.features, 'MEMECOIN', DEFAULT_PRODUCTION_WEIGHTS);
     expect(preds.raw_opportunity).toBeGreaterThan(0);
   });
-});
 
+  it('provides 10 lazy-loaded Real-UI Tutorial chapters whose DOM targets match real Brigg components and whose audio/speech guards safely handle headless runtimes', async () => {
+    expect(TUTORIAL_CHAPTER_CATALOG).toHaveLength(10);
+    expect(TUTORIAL_CHAPTER_CATALOG.map((c) => c.chapterNumber)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    expect(SUBTITLE_LANGUAGES.map((l) => l.code)).toEqual(['en', 'es', 'fr', 'de', 'pt']);
+    expect(loadTutorialPrefs()).toEqual(DEFAULT_TUTORIAL_PREFS);
+    expect(loadTutorialProgress()).toEqual(DEFAULT_TUTORIAL_PROGRESS);
+
+    // Collect every data-tutorial-target declared in real Brigg React components + App.tsx
+    const srcRoot = path.resolve(process.cwd(), 'src');
+    const componentFiles = [
+      path.join(srcRoot, 'App.tsx'),
+      ...fs
+        .readdirSync(path.join(srcRoot, 'components'))
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => path.join(srcRoot, 'components', f)),
+    ];
+    const declaredTargets = new Set<string>();
+    const targetRegex = /data-tutorial-target="([^"]+)"/g;
+    for (const file of componentFiles) {
+      const code = fs.readFileSync(file, 'utf-8');
+      let m: RegExpExecArray | null;
+      while ((m = targetRegex.exec(code)) !== null) {
+        declaredTargets.add(m[1]);
+      }
+    }
+
+    const { loadTutorialChapterScript } = await import('../shared/tutorialScripts.ts');
+
+    let ch9HasDemoSound = false;
+    for (const meta of TUTORIAL_CHAPTER_CATALOG) {
+      const script = await loadTutorialChapterScript(meta.id);
+      expect(script.id).toBe(meta.id);
+      expect(script.steps.length).toBeGreaterThanOrEqual(4);
+      expect(script.durationSec).toBeGreaterThanOrEqual(20);
+
+      let prevAt = -1;
+      for (const step of script.steps) {
+        expect(step.atSec).toBeGreaterThan(prevAt);
+        expect(step.endSec).toBeGreaterThan(step.atSec);
+        expect(step.endSec).toBeLessThanOrEqual(script.durationSec);
+        prevAt = step.atSec;
+
+        // Verify every tutorial step targets a real Brigg UI DOM attribute
+        expect(declaredTargets.has(step.targetId)).toBe(true);
+
+        // Plain-language honesty: never promise guaranteed profits or unrealistic accuracy
+        const lower = step.narration.toLowerCase();
+        expect(lower).not.toContain('guaranteed profit');
+        expect(lower).not.toContain('100% accurate');
+
+        // Multilingual subtitle coverage for non-English captions
+        expect(step.subtitles?.es).toBeTruthy();
+        expect(step.subtitles?.fr).toBeTruthy();
+        expect(step.subtitles?.de).toBeTruthy();
+        expect(step.subtitles?.pt).toBeTruthy();
+
+        if (meta.id === 'ch_notifications') {
+          for (const act of step.uiActions ?? []) {
+            if (act.type === 'TRIGGER_DEMO_NOTIFICATION' && act.playSound) {
+              ch9HasDemoSound = true;
+            }
+          }
+        }
+      }
+    }
+    expect(ch9HasDemoSound).toBe(true);
+
+    // Safe headless execution of Web Audio chime & Web Speech helpers
+    expect(playPadreNotificationSound({ muted: true })).toBe(false);
+    expect(playPadreNotificationSound({ volume: 0 })).toBe(false);
+    expect(playPadreNotificationSound({ volume: 0.7 })).toBe(false); // no window.AudioContext in Node
+    expect(getAvailableTutorialVoices()).toEqual([]);
+    expect(
+      pickDefaultVoiceURI(
+        [
+          { voiceURI: 'v_es', name: 'Spanish', lang: 'es-ES', localService: true },
+          { voiceURI: 'v_en', name: 'English', lang: 'en-US', localService: true },
+        ],
+        'es'
+      )
+    ).toBe('v_es');
+    let ended = false;
+    expect(() =>
+      speakTutorialNarration({
+        text: 'Welcome to Brigg.',
+        voiceURI: '',
+        rate: 1,
+        volume: 0.85,
+        muted: false,
+        onEnd: () => {
+          ended = true;
+        },
+      })
+    ).not.toThrow();
+    expect(ended).toBe(true);
+
+    // Verify TopBar no longer exposes a Tutorials button and Settings TerminalGuidePanel replaces legacy static videos
+    const topBarSrc = fs.readFileSync(path.join(srcRoot, 'components', 'TopBar.tsx'), 'utf-8');
+    expect(topBarSrc).not.toContain('onOpenTutorials');
+    expect(topBarSrc).not.toContain('>Tutorials<');
+
+    const guidePanelSrc = fs.readFileSync(path.join(srcRoot, 'components', 'TerminalGuidePanel.tsx'), 'utf-8');
+    expect(guidePanelSrc).not.toContain('TERMINAL_VIDEO_TUTORIALS');
+    expect(guidePanelSrc).toContain('TUTORIAL_CHAPTER_CATALOG');
+  });
+});

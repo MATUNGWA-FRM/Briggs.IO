@@ -1510,7 +1510,10 @@ export const BriggChart: React.FC<BriggChartProps> = ({
       }
     >
       {/* Compact Padre-Style Chart Toolbar (Timeframes + Chart Type + Y-Axis Price/MC + Indicators + AI Overlay + Collapsible Objects + Expand) */}
-      <div className="px-3 py-1.5 border-b border-[#1E2330] bg-[#0C0E14] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div
+        data-tutorial-target="chart-toolbar"
+        className="px-3 py-1.5 border-b border-[#1E2330] bg-[#0C0E14] flex flex-wrap items-center justify-between gap-2 shrink-0"
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Timeframes */}
           <div className="flex items-center bg-[#07080C] border border-[#1E2330] rounded-sm p-0.5">
@@ -1640,7 +1643,7 @@ export const BriggChart: React.FC<BriggChartProps> = ({
           </button>
 
           {/* Chart Settings -> AI Overlay Dropdown */}
-          <div ref={aiOverlayMenuRef} className="relative shrink-0">
+          <div ref={aiOverlayMenuRef} data-tutorial-target="chart-ai-overlay" className="relative shrink-0">
             <button
               type="button"
               onClick={() => setAiOverlayOpen((v) => !v)}
@@ -2043,6 +2046,7 @@ export const BriggChart: React.FC<BriggChartProps> = ({
 
       {/* TradingView Lightweight Charts Canvas + Measure Rule SVG Overlay */}
       <div
+        data-tutorial-target="chart-canvas"
         style={{ height: `${effectiveHeight}px` }}
         className={`relative w-full bg-[#08090D] brigg-chart-canvas ${activeTool !== 'CURSOR' ? 'cursor-crosshair' : ''}`}
       >

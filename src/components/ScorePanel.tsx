@@ -33,6 +33,7 @@ interface ScorePanelProps {
   stagedOrders: StagedOrderItem[];
   onStageOrder: (order: StagedOrderItem) => void;
   onRemoveStagedOrder: (id: string) => void;
+  tutorialForceExpandAnalysis?: boolean | null;
 }
 
 function formatSignalTime(ms: number): string {
@@ -59,12 +60,19 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
   stagedOrders,
   onStageOrder,
   onRemoveStagedOrder,
+  tutorialForceExpandAnalysis,
 }) => {
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [expandAnalysis, setExpandAnalysis] = useState(false);
   const [overrideDecision, setOverrideDecision] = useState<HumanOverrideRecord['user_decision']>('OVERRIDE_NO_TRADE');
   const [overrideReason, setOverrideReason] = useState('');
   const [submittingOverride, setSubmittingOverride] = useState(false);
+
+  React.useEffect(() => {
+    if (typeof tutorialForceExpandAnalysis === 'boolean') {
+      setExpandAnalysis(tutorialForceExpandAnalysis);
+    }
+  }, [tutorialForceExpandAnalysis]);
 
   const totalTx = Math.max(1, buys5m + sells5m);
   const buyPct = Math.round((buys5m / totalTx) * 100);
@@ -95,6 +103,7 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
 
   return (
     <aside
+      data-tutorial-target="score-panel"
       style={widthPx ? ({ '--score-w': `${widthPx}px` } as React.CSSProperties) : undefined}
       className="w-full lg:w-[var(--score-w,332px)] border-l border-[#1E2330] bg-[#0C0E14] flex flex-col shrink-0 lg:h-full overflow-y-auto"
     >
@@ -145,7 +154,10 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
           </button>
         </div>
 
-        <div className={`mt-2.5 px-3 py-2 rounded-sm border text-center ${actionColor}`}>
+        <div
+          data-tutorial-target="score-action-state"
+          className={`mt-2.5 px-3 py-2 rounded-sm border text-center ${actionColor}`}
+        >
           <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300">Action State</div>
           <div className="font-display text-sm font-bold tracking-wide mt-0.5">{panel.action_state}</div>
         </div>
@@ -166,7 +178,10 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
       </div>
 
       {/* Primary Quantitative Matrix (directly under Action State) */}
-      <div className="grid grid-cols-2 divide-x divide-y divide-[#1E2330] border-b border-[#1E2330] font-mono tabular-nums">
+      <div
+        data-tutorial-target="score-metrics-grid"
+        className="grid grid-cols-2 divide-x divide-y divide-[#1E2330] border-b border-[#1E2330] font-mono tabular-nums"
+      >
         <div className="p-2.5">
           <div className="text-[10px] uppercase tracking-wider text-slate-400 font-sans">Opportunity</div>
           <div className="text-lg font-bold text-slate-100 mt-0.5">
@@ -242,7 +257,7 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
           const preDump = sig.pre_dump;
           const flow = sig.decision_flow;
           return (
-            <div className={`p-2.5 rounded-sm border ${sigClass}`}>
+            <div data-tutorial-target="score-live-signal" className={`p-2.5 rounded-sm border ${sigClass}`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-300">
                   <Radio className="w-3 h-3 shrink-0" />
@@ -286,7 +301,10 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
               </div>
 
               {activeStrategy && (
-                <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums px-2 py-1 rounded-sm bg-[#08090D]/80 border border-white/10">
+                <div
+                  data-tutorial-target="score-entry-rr"
+                  className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums px-2 py-1 rounded-sm bg-[#08090D]/80 border border-white/10"
+                >
                   <span
                     className={
                       activeStrategy.entry_quality.grade === 'GOOD ENTRY'
@@ -324,7 +342,10 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
               )}
 
               {/* Concise Entry / Stop / Target Context */}
-              <div className="mt-1.5 pt-1.5 border-t border-white/10 space-y-0.5 text-[10px] font-mono text-slate-300">
+              <div
+                data-tutorial-target="score-stop-target"
+                className="mt-1.5 pt-1.5 border-t border-white/10 space-y-0.5 text-[10px] font-mono text-slate-300"
+              >
                 <div>
                   <span className="text-cyan-300">Entry:</span> {sig.entry_context}
                 </div>
@@ -447,7 +468,7 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
           </div>
         )}
 
-        <div>
+        <div data-tutorial-target="score-why-opp">
           <h3 className="font-display text-[11px] uppercase tracking-wider font-semibold text-slate-300 mb-1">
             Why Opportunity Exists
           </h3>
@@ -517,7 +538,7 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
 
           {/* Strategy Plan, S/R & Provenance */}
           {activeStrategy && (
-            <div className="pt-2 border-t border-[#1E2330] space-y-2 text-[11px]">
+            <div data-tutorial-target="score-strategy-plan" className="pt-2 border-t border-[#1E2330] space-y-2 text-[11px]">
               <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
                 <span>Strategy Plan &amp; Provenance</span>
                 <span className="font-mono text-cyan-300">{activeStrategy.horizon_profile.horizon}</span>

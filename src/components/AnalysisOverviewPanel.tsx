@@ -20,7 +20,7 @@ export const AnalysisOverviewPanel: React.FC<AnalysisOverviewPanelProps> = ({
   return (
     <div className="space-y-4 text-xs">
       {/* Executive 4-Card Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div data-tutorial-target="overview-cards" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="p-3 rounded-sm border border-[#1E2330] bg-[#0C0E14]">
           <div className="text-[11px] text-slate-400">Model Signal &amp; Regime</div>
           <div className="font-display text-base font-bold text-slate-100 mt-0.5">
@@ -87,7 +87,10 @@ export const AnalysisOverviewPanel: React.FC<AnalysisOverviewPanelProps> = ({
 
       {/* Checklist Summary + Quick Deep-Dive Links */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        <div className="p-3.5 rounded-sm border border-[#1E2330] bg-[#0C0E14] space-y-2.5">
+        <div
+          data-tutorial-target="overview-gates"
+          className="p-3.5 rounded-sm border border-[#1E2330] bg-[#0C0E14] space-y-2.5"
+        >
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-semibold text-slate-100">Pre-Trade Gate Summary</h3>
             <span className="font-mono text-[11px] tabular-nums text-slate-300">
@@ -131,7 +134,10 @@ export const AnalysisOverviewPanel: React.FC<AnalysisOverviewPanelProps> = ({
           </div>
         </div>
 
-        <div className="p-3.5 rounded-sm border border-[#1E2330] bg-[#0C0E14] space-y-2.5">
+        <div
+          data-tutorial-target="overview-modules"
+          className="p-3.5 rounded-sm border border-[#1E2330] bg-[#0C0E14] space-y-2.5"
+        >
           <h3 className="font-display text-sm font-semibold text-slate-100">Open Specialized Modules</h3>
           <p className="text-[11px] text-slate-400">
             Jump directly to any detailed intelligence module or pin it to your active tab bar.
