@@ -69,6 +69,7 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
   const totalTx = Math.max(1, buys5m + sells5m);
   const buyPct = Math.round((buys5m / totalTx) * 100);
   const activeSignal = liveSignal || panel.live_signal;
+  const activeStrategy = activeSignal?.strategy_intelligence || panel.strategy_intelligence;
 
   const actionColor =
     panel.action_state === 'NO-TRADE'
@@ -284,6 +285,38 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
                 </span>
               </div>
 
+              {activeStrategy && (
+                <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums px-2 py-1 rounded-sm bg-[#08090D]/80 border border-white/10">
+                  <span
+                    className={
+                      activeStrategy.entry_quality.grade === 'GOOD ENTRY'
+                        ? 'text-[#00E599] font-semibold'
+                        : activeStrategy.entry_quality.grade === 'WEAK ENTRY'
+                        ? 'text-amber-300 font-semibold'
+                        : 'text-[#FF4D6A] font-semibold'
+                    }
+                  >
+                    {activeStrategy.entry_quality.grade} ({activeStrategy.entry_quality.score})
+                  </span>
+                  <span className="text-slate-300">
+                    R/R {activeStrategy.risk_reward.risk_reward_ratio.toFixed(2)}x ·{' '}
+                    <span
+                      className={
+                        activeStrategy.thesis_monitoring.thesis_status === 'STRENGTHENING'
+                          ? 'text-[#00E599]'
+                          : activeStrategy.thesis_monitoring.thesis_status === 'WEAKENING'
+                          ? 'text-amber-300'
+                          : activeStrategy.thesis_monitoring.thesis_status === 'INVALIDATED'
+                          ? 'text-[#FF4D6A]'
+                          : 'text-cyan-300'
+                      }
+                    >
+                      {activeStrategy.thesis_monitoring.thesis_status}
+                    </span>
+                  </span>
+                </div>
+              )}
+
               {flow.blocked_or_changed_reason && (
                 <div className="mt-1.5 text-[10px] font-mono text-amber-200 leading-snug">
                   {flow.blocked_or_changed_reason}
@@ -479,6 +512,41 @@ export const ScorePanel: React.FC<ScorePanelProps> = ({
                   <li key={idx}>• {c}</li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {/* Strategy Plan, S/R & Provenance */}
+          {activeStrategy && (
+            <div className="pt-2 border-t border-[#1E2330] space-y-2 text-[11px]">
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+                <span>Strategy Plan &amp; Provenance</span>
+                <span className="font-mono text-cyan-300">{activeStrategy.horizon_profile.horizon}</span>
+              </div>
+              <div className="p-2 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-1 font-mono text-[10px] tabular-nums">
+                <div className="text-slate-200">{activeStrategy.momentum_regime.summary}</div>
+                <div className="text-slate-400">
+                  Sup ${activeStrategy.structure.nearest_support} (+{activeStrategy.structure.support_proximity_pct}%) · Res $
+                  {activeStrategy.structure.nearest_resistance} ({activeStrategy.structure.resistance_proximity_pct}%)
+                </div>
+                <div className="text-slate-300">
+                  Stop ${activeStrategy.risk_protection.adaptive_stop_price} (-{activeStrategy.risk_protection.stop_distance_pct}%) · Trail $
+                  {activeStrategy.exit_management.trailing_exit_zone}
+                </div>
+                <div className="text-[#00E599]">
+                  TP1 ${activeStrategy.exit_management.initial_tp_price} · TP2 ${activeStrategy.exit_management.secondary_tp_price} ({activeStrategy.risk_reward.rating} {activeStrategy.risk_reward.risk_reward_ratio}x)
+                </div>
+                <div className="text-slate-400 font-sans pt-1 border-t border-white/5">
+                  {activeStrategy.risk_protection.reasoning}
+                </div>
+                <div className="text-slate-300 font-sans">
+                  <span className="text-cyan-300 font-mono">Thesis:</span> {activeStrategy.thesis_monitoring.reassessment_note}
+                </div>
+              </div>
+              <div className="space-y-0.5 text-[10px] text-slate-400 font-mono leading-snug">
+                <div>{activeStrategy.provenance.rule_based_assessment}</div>
+                <div>{activeStrategy.provenance.ml_prediction}</div>
+                <div className="text-slate-200">{activeStrategy.provenance.combined_brigg_assessment}</div>
+              </div>
             </div>
           )}
 

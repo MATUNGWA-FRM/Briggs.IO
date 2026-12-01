@@ -88,6 +88,82 @@ export const HoldersIntelligencePanel: React.FC<HoldersIntelligencePanelProps> =
         </div>
       </div>
 
+      {/* Holder Tiers & Contextual Whale Activity */}
+      {(holders.holder_tiers || holders.whale_activity) && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          {holders.holder_tiers && (
+            <div className="p-3 rounded border border-[#1E2330] bg-[#0C0E14] space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-xs font-semibold text-slate-100">Holder Tiers &amp; Concentration</h3>
+                <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  Largest {holders.holder_tiers.largest_holder_pct}%
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 font-mono text-[10px] tabular-nums">
+                <div className="p-1.5 rounded bg-[#08090D] border border-[#1E2330]">
+                  <div className="text-slate-400">Normal</div>
+                  <div className="text-slate-100 font-semibold">{holders.holder_tiers.normal_supply_pct}%</div>
+                  <div className="text-[9px] text-slate-500">{holders.holder_tiers.normal_count}</div>
+                </div>
+                <div className="p-1.5 rounded bg-[#08090D] border border-[#1E2330]">
+                  <div className="text-slate-400">Large</div>
+                  <div className="text-slate-100 font-semibold">{holders.holder_tiers.large_supply_pct}%</div>
+                  <div className="text-[9px] text-slate-500">{holders.holder_tiers.large_count}</div>
+                </div>
+                <div className="p-1.5 rounded bg-[#08090D] border border-[#1E2330]">
+                  <div className="text-slate-400">Whale</div>
+                  <div className="text-amber-300 font-semibold">{holders.holder_tiers.whale_supply_pct}%</div>
+                  <div className="text-[9px] text-slate-500">{holders.holder_tiers.whale_count}</div>
+                </div>
+                <div className="p-1.5 rounded bg-[#08090D] border border-[#1E2330]">
+                  <div className="text-slate-400">V.Large</div>
+                  <div className="text-rose-400 font-semibold">{holders.holder_tiers.very_large_supply_pct}%</div>
+                  <div className="text-[9px] text-slate-500">{holders.holder_tiers.very_large_count}</div>
+                </div>
+                <div className="p-1.5 rounded bg-[#08090D] border border-[#1E2330]">
+                  <div className="text-slate-400">Coord.</div>
+                  <div className="text-orange-400 font-semibold">{holders.holder_tiers.coordinated_supply_pct}%</div>
+                  <div className="text-[9px] text-slate-500">{holders.holder_tiers.coordinated_count}</div>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-300">{holders.holder_tiers.distribution_narrative}</p>
+            </div>
+          )}
+
+          {holders.whale_activity && (
+            <div className="p-3 rounded border border-[#1E2330] bg-[#0C0E14] space-y-2">
+              <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                <h3 className="font-display text-xs font-semibold text-slate-100">Contextual Whale Activity</h3>
+                <span
+                  className={`font-semibold ${
+                    holders.whale_activity.net_flow === 'ACCUMULATING'
+                      ? 'text-emerald-400'
+                      : holders.whale_activity.net_flow === 'DISTRIBUTING'
+                      ? 'text-rose-400'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {holders.whale_activity.net_flow} · Score {holders.whale_activity.activity_score}/100
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-slate-400 tabular-nums">
+                <span>Large Buys: <strong className="text-emerald-400">{holders.whale_activity.large_buys_count}</strong></span>
+                <span>Large Sells: <strong className="text-rose-400">{holders.whale_activity.large_sells_count}</strong></span>
+                <span>Cluster Transfers: <strong className="text-slate-200">{holders.whale_activity.repeated_transfers_count}</strong></span>
+                <span>
+                  Conc. 1H Δ:{' '}
+                  <strong className="text-slate-200">
+                    {holders.whale_activity.concentration_change_1h_pct >= 0 ? '+' : ''}
+                    {holders.whale_activity.concentration_change_1h_pct}%
+                  </strong>
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300">{holders.whale_activity.contextual_interpretation}</p>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Interactive Holder Relationship Bubble Graph */}
       <div className="p-3.5 rounded border border-[#1E2330] bg-[#0C0E14] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

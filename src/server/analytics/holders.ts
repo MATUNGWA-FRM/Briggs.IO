@@ -1,9 +1,11 @@
 import type {
   HolderIntelligence,
+  HolderTiersSummary,
   WalletClassification,
   WalletCluster,
   WalletEdge,
   WalletNode,
+  WhaleActivityAssessment,
 } from '../../shared/types.ts';
 import type { AggregatedTokenInputs } from '../connectors/aggregator.ts';
 import { seededUnit } from '../connectors/base.ts';
@@ -373,6 +375,138 @@ export function analyzeHoldersAndWallets(agg: AggregatedTokenInputs): HolderInte
     )
   );
 
+  const nonLpWallets = wallets.filter((w) => w.classification !== 'LP' && w.classification !== 'Burn');
+  const largestHolderPct = Math.max(...nonLpWallets.map((w) => w.supply_pct), 0);
+
+  const isCoordinatedWallet = (w: WalletNode) =>
+    w.classification === 'Insider' ||
+    w.classification === 'Bundled' ||
+    w.classification === 'Dev/Team' ||
+    w.classification === 'Sniper' ||
+    Boolean(w.cluster_id);
+
+  let normalCount = 0;
+  let normalSupply = 0;
+  let largeCount = 0;
+  let largeSupply = 0;
+  let whaleCount = 0;
+  let whaleSupply = 0;
+  let veryLargeCount = 0;
+  let veryLargeSupply = 0;
+  let coordCount = 0;
+  let coordSupply = 0;
+
+  for (const w of nonLpWallets) {
+    if (isCoordinatedWallet(w)) {
+      coordCount += 1;
+      coordSupply += w.supply_pct;
+    }
+    if (w.supply_pct >= 5.0) {
+      veryLargeCount += 1;
+      veryLargeSupply += w.supply_pct;
+    } else if (w.supply_pct >= 2.5 || w.classification === 'Whale' || w.classification === 'Stealth Whale') {
+      whaleCount += 1;
+      whaleSupply += w.supply_pct;
+    } else if (w.supply_pct >= 1.0) {
+      largeCount += 1;
+      largeSupply += w.supply_pct;
+    } else {
+      normalCount += 1;
+      normalSupply += w.supply_pct;
+    }
+  }
+
+  const remainingSmallerSupply = Number(
+    Math.max(0, 100 - top10Pct - largeSupply - whaleSupply - veryLargeSupply).toFixed(1)
+  );
+  const distributionNarrative =
+    top10Pct >= 38 || largestHolderPct >= 8
+      ? `Holder concentration is high (Top 10: ${top10Pct.toFixed(1)}%, Largest: ${largestHolderPct.toFixed(1)}%) → elevated whale-related risk.`
+      : top10Pct <= 24 && holderCount >= 500
+      ? `Broader distribution across ${holderCount.toLocaleString()} holders (Top 10: ${top10Pct.toFixed(1)}%) → lower concentration risk.`
+      : `Moderate holder concentration (Top 10: ${top10Pct.toFixed(1)}% across ${holderCount.toLocaleString()} holders) → monitor top wallets.`;
+
+  const holderTiers: HolderTiersSummary = {
+    normal_count: Math.max(normalCount, Math.max(10, holderCount - largeCount - whaleCount - veryLargeCount - coordCount)),
+    normal_supply_pct: Number(Math.max(normalSupply, remainingSmallerSupply).toFixed(1)),
+    large_count: largeCount,
+    large_supply_pct: Number(largeSupply.toFixed(1)),
+    whale_count: whaleCount,
+    whale_supply_pct: Number(whaleSupply.toFixed(1)),
+    very_large_count: veryLargeCount,
+    very_large_supply_pct: Number(veryLargeSupply.toFixed(1)),
+    coordinated_count: coordCount,
+    coordinated_supply_pct: Number(coordSupply.toFixed(1)),
+    largest_holder_pct: Number(largestHolderPct.toFixed(2)),
+    distribution_narrative: distributionNarrative,
+    data_available: holderCount > 0,
+  };
+
+  // Contextual Whale Activity Assessment (combined with price, volume, liquidity, and concentration)
+  const whaleWallets = nonLpWallets.filter(
+    (w) =>
+      w.classification === 'Whale' ||
+      w.classification === 'Stealth Whale' ||
+      w.supply_pct >= 2.5 ||
+      w.classification === 'Insider'
+  );
+  const largeBuysCount = whaleWallets.filter((w) => w.behavior === 'Accumulating').length;
+  const largeSellsCount = whaleWallets.filter((w) => w.behavior === 'Distributing').length;
+  const repeatedTransfersCount = edges.filter(
+    (e) => e.relationship === 'transfer' || e.relationship === 'funding'
+  ).length;
+  const concentrationDelta1h = Number(
+    ((largeBuysCount - largeSellsCount) * 0.45 - growth1h * 0.06).toFixed(2)
+  );
+
+  const total1h = Math.max(1, m.buys_1h + m.sells_1h);
+  const buyShare1h = m.buys_1h / total1h;
+  const liqHealthy = m.liquidity_usd >= 15_000;
+  const netWhaleFlow: WhaleActivityAssessment['net_flow'] =
+    holderCount <= 0
+      ? 'UNAVAILABLE'
+      : largeBuysCount > largeSellsCount && buyShare1h >= 0.48
+      ? 'ACCUMULATING'
+      : largeSellsCount > largeBuysCount || (buyShare1h < 0.42 && m.price_change_1h < -4)
+      ? 'DISTRIBUTING'
+      : 'MIXED';
+
+  let whaleActivityScore = 50;
+  if (netWhaleFlow === 'ACCUMULATING') whaleActivityScore += 18;
+  else if (netWhaleFlow === 'DISTRIBUTING') whaleActivityScore -= 22;
+  if (concentrationDelta1h > 1.2) whaleActivityScore -= 8; // sudden concentration jump adds risk
+  if (!liqHealthy && netWhaleFlow === 'ACCUMULATING') whaleActivityScore -= 10; // whale buying into thin LP is risky
+  if (repeatedTransfersCount >= 4) whaleActivityScore -= 8;
+  whaleActivityScore = Math.max(10, Math.min(92, Math.round(whaleActivityScore)));
+
+  const whaleRiskFlag =
+    netWhaleFlow === 'DISTRIBUTING' ||
+    top10Pct >= 42 ||
+    (netWhaleFlow === 'ACCUMULATING' && (!liqHealthy || bundlePct >= 22));
+
+  let whaleContext = 'Whale flow mixed; rely on orderflow, liquidity depth, and S/R confirmation.';
+  if (netWhaleFlow === 'UNAVAILABLE') {
+    whaleContext = 'Whale telemetry unavailable — evaluate via live orderflow and LP depth.';
+  } else if (netWhaleFlow === 'ACCUMULATING' && liqHealthy && m.price_change_1h >= 0 && top10Pct < 35) {
+    whaleContext = `Whales accumulating (+${largeBuysCount} wallets) alongside healthy $${Math.round(m.liquidity_usd).toLocaleString()} LP & ${Math.round(buyShare1h * 100)}% 1H buy flow.`;
+  } else if (netWhaleFlow === 'ACCUMULATING') {
+    whaleContext = `Whale buying detected, but ${!liqHealthy ? 'thin LP' : 'elevated concentration/volatility'} prevents treating whale buys as an automatic signal.`;
+  } else if (netWhaleFlow === 'DISTRIBUTING') {
+    whaleContext = `Large-holder selling / distribution detected (${largeSellsCount} distributing wallets, ${repeatedTransfersCount} cluster transfers) — elevated exit pressure.`;
+  }
+
+  const whaleActivity: WhaleActivityAssessment = {
+    activity_score: whaleActivityScore,
+    net_flow: netWhaleFlow,
+    large_buys_count: largeBuysCount,
+    large_sells_count: largeSellsCount,
+    repeated_transfers_count: repeatedTransfersCount,
+    concentration_change_1h_pct: concentrationDelta1h,
+    contextual_interpretation: whaleContext,
+    risk_flag: whaleRiskFlag,
+    data_available: holderCount > 0,
+  };
+
   return {
     holder_count: holderCount,
     holder_growth_1h_pct: growth1h,
@@ -380,7 +514,7 @@ export function analyzeHoldersAndWallets(agg: AggregatedTokenInputs): HolderInte
     top_10_concentration_pct: top10Pct,
     top_20_concentration_pct: Number(Math.min(92, top10Pct + 9.4).toFixed(1)),
     top_50_concentration_pct: Number(Math.min(97, top10Pct + 18.2).toFixed(1)),
-    largest_wallet_pct: Math.max(...wallets.filter((w) => w.classification !== 'LP').map((w) => w.supply_pct)),
+    largest_wallet_pct: largestHolderPct,
     sniper_analysis: {
       suspected_snipers: Math.max(3, Math.round(sniperPct * 0.9)),
       supply_pct: sniperPct,
@@ -406,6 +540,8 @@ export function analyzeHoldersAndWallets(agg: AggregatedTokenInputs): HolderInte
       combined_supply_pct: bundlePct,
       clusters,
     },
+    holder_tiers: holderTiers,
+    whale_activity: whaleActivity,
     red_flags: redFlags,
     wallets,
     edges,

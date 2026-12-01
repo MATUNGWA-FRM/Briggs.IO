@@ -441,6 +441,11 @@ export function createApiRouter(): Router {
               pre_dump_risk_pct: liveSig?.pre_dump.risk_pct ?? 0,
               live_signal: liveSig?.signal,
               decision_status: liveSig?.decision_flow.decision_status,
+              entry_grade: disc?.entry_grade ?? liveSig?.strategy_intelligence?.entry_quality.grade,
+              entry_quality_score: disc?.entry_quality_score ?? liveSig?.strategy_intelligence?.entry_quality.score,
+              risk_reward_ratio: disc?.risk_reward_ratio ?? liveSig?.strategy_intelligence?.risk_reward.risk_reward_ratio,
+              whale_net_flow: full.holders.whale_activity?.net_flow,
+              thesis_status: liveSig?.strategy_intelligence?.thesis_monitoring.thesis_status,
               ranking_explanation:
                 disc?.summary_reason ||
                 (liveSig?.decision_flow.blocked_or_changed_reason

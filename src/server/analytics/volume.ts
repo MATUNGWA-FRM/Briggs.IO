@@ -1,4 +1,4 @@
-import type { ReasonItem, VolumeIntelligence, VolumeWindowMetrics } from '../../shared/types.ts';
+import type { ReasonItem, VolumeIntelligence, VolumeSignalDetail, VolumeWindowMetrics } from '../../shared/types.ts';
 import type { AggregatedTokenInputs } from '../connectors/aggregator.ts';
 import { seededUnit } from '../connectors/base.ts';
 
@@ -133,6 +133,50 @@ export function analyzeVolume(agg: AggregatedTokenInputs): VolumeIntelligence {
     });
   }
 
+  const relativeVolumeRatio =
+    avgHourly24 > 0 ? Number((vol1h / avgHourly24).toFixed(2)) : null;
+  const breakoutVolumeConfirmed =
+    relativeVolumeRatio !== null &&
+    relativeVolumeRatio >= 1.25 &&
+    m.price_change_1h > 2 &&
+    windows[3].buy_sell_ratio >= 1.15 &&
+    washRisk !== 'HIGH';
+  const breakdownVolumeConfirmed =
+    relativeVolumeRatio !== null &&
+    relativeVolumeRatio >= 1.2 &&
+    m.price_change_1h < -3 &&
+    windows[3].buy_sell_ratio < 0.9;
+  const exhaustionDetected =
+    (m.price_change_1h > 8 && relativeVolumeRatio !== null && relativeVolumeRatio < 0.85) ||
+    (m.price_change_1h > 25 && m.price_change_5m < 0);
+  const divergenceType: VolumeSignalDetail['divergence_type'] =
+    m.price_change_1h > 4 && volAccelPct < -12
+      ? 'BEARISH_DIVERGENCE'
+      : m.price_change_1h < -2 && m.price_change_5m >= 0 && windows[1].buy_sell_ratio >= 1.1
+      ? 'BULLISH_DIVERGENCE'
+      : 'NONE';
+
+  const volumeSignals: VolumeSignalDetail = {
+    relative_volume_ratio: relativeVolumeRatio,
+    breakout_volume_confirmed: breakoutVolumeConfirmed,
+    breakdown_volume_confirmed: breakdownVolumeConfirmed,
+    exhaustion_detected: exhaustionDetected,
+    divergence_type: divergenceType,
+    summary:
+      relativeVolumeRatio === null
+        ? 'Volume baseline unavailable'
+        : breakoutVolumeConfirmed
+        ? `High-volume breakout confirmation (${relativeVolumeRatio.toFixed(2)}x baseline, ${windows[3].buy_sell_ratio.toFixed(2)}x B/S)`
+        : breakdownVolumeConfirmed
+        ? `High-volume selling breakdown (${relativeVolumeRatio.toFixed(2)}x baseline, ${windows[3].buy_sell_ratio.toFixed(2)}x B/S)`
+        : exhaustionDetected
+        ? `Volume exhaustion warning: price extended while relative volume cooled to ${relativeVolumeRatio.toFixed(2)}x`
+        : divergenceType === 'BULLISH_DIVERGENCE'
+        ? 'Slowing sell pressure with emerging 5M buy absorption'
+        : `${pvRel} (${relativeVolumeRatio.toFixed(2)}x rel vol)`,
+    data_available: vol24h > 0 || vol1h > 0,
+  };
+
   return {
     windows,
     reported_volume_24h_usd: vol24h,
@@ -144,6 +188,7 @@ export function analyzeVolume(agg: AggregatedTokenInputs): VolumeIntelligence {
     volume_to_liquidity_ratio: volToLiq,
     volume_per_holder_usd: volPerHolder,
     price_volume_relationship: pvRel,
+    volume_signals: volumeSignals,
     anomalies: {
       wash_trading_risk: washRisk,
       bot_activity_score: botScore,

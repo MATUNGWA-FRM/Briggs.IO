@@ -11,7 +11,7 @@ import {
 import { resetDbForTests } from '../server/database/db.ts';
 import { runHistoricalBacktest } from '../server/ml/backtest.ts';
 import { classifyTokenKind } from '../server/ml/classifier.ts';
-import { assertNoTemporalLeakage } from '../server/ml/features.ts';
+import { assertNoTemporalLeakage, buildEngineeredFeatures, CURRENT_FEATURE_VERSION } from '../server/ml/features.ts';
 import {
   getMlLearningActivityAndSummary,
   listModelVersions,
@@ -22,10 +22,12 @@ import {
 import { evaluateTokenDiscovery, rerankWithDiversity } from '../server/analytics/discoveryEngine.ts';
 import { buildChartIntelligence, tfToSeconds } from '../server/analytics/chartAnalytics.ts';
 import { analyzeHoldersAndWallets } from '../server/analytics/holders.ts';
+import { analyzeVolume } from '../server/analytics/volume.ts';
 import { buildBubbleMapPayload } from '../server/graph/bubbleMapBuilder.ts';
 import { ensureInitialMlData } from '../server/ml/seedHistory.ts';
-import { DEFAULT_PRODUCTION_WEIGHTS, trainCandidateWeights } from '../server/ml/models.ts';
+import { DEFAULT_PRODUCTION_WEIGHTS, runBriggEnsembleModels, trainCandidateWeights } from '../server/ml/models.ts';
 import { buildFullTokenAnalysis } from '../server/routes/api.ts';
+import { evaluateStrategyIntelligence } from '../shared/strategyIntelligence.ts';
 import {
   isValidSolanaAddress,
   sanitizeTextInput,
@@ -1906,6 +1908,302 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
     expect(html).toContain('viewport-fit=cover');
     expect(html).toContain('apple-touch-icon.png');
+  });
+
+  it('evaluates Strategy Intelligence: Entry Grades, S/R warnings, Adaptive Stop/TP, Horizon weighting, Thesis monitoring, and Fault Tolerance', () => {
+    const healthyStrategy = evaluateStrategyIntelligence({
+      mode: 'SHITCOIN',
+      horizon: '15M',
+      price_usd: 0.0102,
+      price_change_5m: 2.8,
+      price_change_1h: 9.5,
+      buys_5m: 62,
+      sells_5m: 24,
+      buys_1h: 310,
+      sells_1h: 150,
+      liquidity_usd: 95_000,
+      liquidity_growth_1h_pct: 6.5,
+      volume_acceleration_pct: 42,
+      volume_ratio: 1.48,
+      volatility_pct: 3.4,
+      atr_pct: 3.1,
+      rsi14: 58,
+      ema9: 0.0101,
+      ema21: 0.0097,
+      vwap: 0.0098,
+      support_level: 0.0096,
+      resistance_level: 0.0124,
+      execution_quality: 82,
+      sniper_pct: 8,
+      bundle_pct: 6,
+      top_10_concentration_pct: 19,
+      distribution_health_score: 78,
+      whale_activity_score: 68,
+      whale_net_flow: 'ACCUMULATING',
+      whale_risk_flag: false,
+      social_momentum: 72,
+      market_regime_score: 0.72,
+      market_regime_label: 'Risk-On',
+      wash_trading_risk: 'LOW',
+      ml_buy_probability_pct: 74,
+      brigg_opportunity_score: 76,
+      pre_dump: { risk_pct: 14, level: 'NORMAL', sequence_count: 0, active_conditions: [], disclaimer: '' },
+      holder_data_available: true,
+      volume_data_available: true,
+      liquidity_data_available: true,
+    });
+
+    expect(healthyStrategy.entry_quality.grade).toBe('GOOD ENTRY');
+    expect(healthyStrategy.momentum_regime.pump_sustainability).toBe('HEALTHY_CONTINUATION');
+    expect(healthyStrategy.risk_reward.risk_reward_ratio).toBeGreaterThanOrEqual(1.5);
+    expect(healthyStrategy.risk_protection.adaptive_stop_price).toBeLessThan(0.0102);
+    expect(healthyStrategy.exit_management.initial_tp_price).toBeGreaterThan(0.0102);
+    expect(healthyStrategy.exit_management.secondary_tp_price).toBeGreaterThan(
+      healthyStrategy.exit_management.initial_tp_price
+    );
+    expect(healthyStrategy.thesis_monitoring.thesis_status).toBe('STRENGTHENING');
+    expect(healthyStrategy.provenance.rule_based_assessment).toContain('Rule Layer');
+    expect(healthyStrategy.provenance.ml_prediction).toContain('ML Ensemble');
+
+    // Resistance-capped exhaustion pump must be flagged as BAD/WEAK and warn against chasing
+    const exhaustionStrategy = evaluateStrategyIntelligence({
+      mode: 'SHITCOIN',
+      horizon: '4M',
+      price_usd: 0.0248,
+      price_change_5m: 11.2,
+      price_change_1h: 52.0,
+      buys_5m: 28,
+      sells_5m: 31,
+      buys_1h: 190,
+      sells_1h: 185,
+      liquidity_usd: 11_000,
+      liquidity_growth_1h_pct: -4,
+      volume_acceleration_pct: -24,
+      volume_ratio: 0.76,
+      volatility_pct: 12.5,
+      rsi14: 79,
+      ema9: 0.024,
+      ema21: 0.021,
+      vwap: 0.022,
+      support_level: 0.018,
+      resistance_level: 0.025,
+      execution_quality: 42,
+      sniper_pct: 24,
+      bundle_pct: 18,
+      top_10_concentration_pct: 44,
+      whale_net_flow: 'DISTRIBUTING',
+      whale_risk_flag: true,
+      social_momentum: 60,
+      market_regime_score: 0.5,
+      ml_buy_probability_pct: 66,
+      pre_dump: { risk_pct: 58, level: 'HIGH DUMP RISK', sequence_count: 3, active_conditions: ['Sell surge'], disclaimer: '' },
+      holder_data_available: true,
+      volume_data_available: true,
+      liquidity_data_available: true,
+    });
+
+    expect(exhaustionStrategy.momentum_regime.pump_sustainability).toBe('EXHAUSTION_PUMP');
+    expect(exhaustionStrategy.entry_quality.grade).toBe('BAD ENTRY');
+    expect(exhaustionStrategy.entry_quality.resistance_warning).toBeDefined();
+    expect(exhaustionStrategy.entry_quality.anti_chasing_warning).toBeDefined();
+
+    // Horizon weighting adapts cleanly between 4M and 24H
+    const shortHorizon = evaluateStrategyIntelligence({
+      mode: 'MEMECOIN',
+      horizon: '4M',
+      price_usd: 1.0,
+      price_change_5m: 1.2,
+      price_change_1h: 3.4,
+      buys_5m: 30,
+      sells_5m: 20,
+      buys_1h: 220,
+      sells_1h: 180,
+      liquidity_usd: 450_000,
+      liquidity_growth_1h_pct: 2,
+      volume_acceleration_pct: 20,
+      volatility_pct: 3.5,
+      rsi14: 55,
+      ema9: 1.0,
+      ema21: 0.99,
+      vwap: 0.995,
+      support_level: 0.92,
+      resistance_level: 1.15,
+      execution_quality: 84,
+      sniper_pct: 5,
+      bundle_pct: 4,
+      top_10_concentration_pct: 18,
+      whale_net_flow: 'MIXED',
+      social_momentum: 64,
+      market_regime_score: 0.65,
+      ml_buy_probability_pct: 65,
+      pre_dump: { risk_pct: 12, level: 'NORMAL', sequence_count: 0, active_conditions: [], disclaimer: '' },
+    });
+    const longHorizon = evaluateStrategyIntelligence({
+      mode: 'MEMECOIN',
+      horizon: '24H',
+      price_usd: 1.0,
+      price_change_5m: 1.2,
+      price_change_1h: 3.4,
+      buys_5m: 30,
+      sells_5m: 20,
+      buys_1h: 220,
+      sells_1h: 180,
+      liquidity_usd: 450_000,
+      liquidity_growth_1h_pct: 2,
+      volume_acceleration_pct: 20,
+      volatility_pct: 3.5,
+      rsi14: 55,
+      ema9: 1.0,
+      ema21: 0.99,
+      vwap: 0.995,
+      support_level: 0.92,
+      resistance_level: 1.15,
+      execution_quality: 84,
+      sniper_pct: 5,
+      bundle_pct: 4,
+      top_10_concentration_pct: 18,
+      whale_net_flow: 'MIXED',
+      social_momentum: 64,
+      market_regime_score: 0.65,
+      ml_buy_probability_pct: 65,
+      pre_dump: { risk_pct: 12, level: 'NORMAL', sequence_count: 0, active_conditions: [], disclaimer: '' },
+    });
+    expect(shortHorizon.horizon_profile.momentum_weight).toBeGreaterThan(
+      longHorizon.horizon_profile.momentum_weight
+    );
+    expect(longHorizon.horizon_profile.holder_whale_weight).toBeGreaterThan(
+      shortHorizon.horizon_profile.holder_whale_weight
+    );
+    expect(longHorizon.risk_protection.stop_distance_pct).toBeGreaterThanOrEqual(
+      shortHorizon.risk_protection.stop_distance_pct
+    );
+
+    // Fault-tolerant fallback when holder/whale/volume inputs are missing
+    const missingDataSig = evaluateLiveSignal({
+      mode: 'SHITCOIN',
+      horizon: '15M',
+      price_usd: 0.01,
+      price_change_5m: 1.5,
+      price_change_1h: 4.0,
+      buys_5m: 40,
+      sells_5m: 20,
+      buys_1h: 180,
+      sells_1h: 100,
+      liquidity_usd: 45_000,
+      liquidity_growth_1h_pct: 2,
+      volume_acceleration_pct: 22,
+      volatility_pct: 4.0,
+      rsi14: 58,
+      ema9: 0.01,
+      ema21: 0.0098,
+      vwap: 0.0099,
+      support_level: 0.0093,
+      resistance_level: 0.0112,
+      execution_quality: 72,
+      sniper_pct: 10,
+      bundle_pct: 8,
+      social_momentum: 60,
+      market_regime_score: 0.65,
+      holder_data_available: false,
+      volume_data_available: false,
+      trigger_source: 'INITIAL_ANALYSIS',
+    });
+    expect(missingDataSig.strategy_intelligence?.missing_features.length).toBeGreaterThanOrEqual(2);
+    expect(
+      missingDataSig.strategy_intelligence?.entry_quality.checklist.some((c) => c.status === 'UNAVAILABLE')
+    ).toBe(true);
+  });
+
+  it('builds Holder Tiers, Contextual Whale Activity, Volume Signals, and T-safe Strategy ML Features', async () => {
+    const agg = {
+      primaryMarket: {
+        provider: 'dexscreener' as const,
+        address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+        symbol: 'BONK',
+        name: 'Bonk',
+        price_usd: 0.000024,
+        price_change_5m: 2.1,
+        price_change_1h: 8.5,
+        price_change_6h: 12.0,
+        price_change_24h: 18.0,
+        liquidity_usd: 4_500_000,
+        market_cap_usd: 1_200_000_000,
+        fdv_usd: 1_200_000_000,
+        volume_5m_usd: 85_000,
+        volume_1h_usd: 950_000,
+        volume_6h_usd: 3_400_000,
+        volume_24h_usd: 12_000_000,
+        buys_5m: 58,
+        sells_5m: 28,
+        buys_1h: 480,
+        sells_1h: 260,
+        buys_24h: 5200,
+        sells_24h: 3900,
+        holder_count: 15000,
+        top_10_pct: 21.0,
+        sniper_pct: 8.0,
+        insider_pct: 3.5,
+        bundle_pct: 6.2,
+        dev_pct: 1.2,
+        dex: 'raydium',
+        pair_address: 'pair_bonk',
+        quote_symbol: 'SOL',
+        pair_created_at_ms: Date.now() - 86_400_000 * 40,
+        pairs: [],
+        socials: {},
+        paid_boost_active: false,
+        boost_amount: 0,
+        meta: {
+          source: 'dexscreener' as const,
+          source_timestamp: new Date().toISOString(),
+          ingestion_timestamp: new Date().toISOString(),
+          freshness_seconds: 2,
+          confidence: 0.9,
+          data_status: 'REAL' as const,
+        },
+      },
+      marketFeeds: [],
+      socialFeeds: [],
+      conflicts: [],
+      allMeta: [],
+      overallStatus: 'REAL' as const,
+      avgFreshnessSeconds: 2,
+      ingestionDelayMs: 30,
+    };
+
+    const holders = analyzeHoldersAndWallets(agg);
+    expect(holders.holder_tiers?.data_available).toBe(true);
+    expect(holders.holder_tiers?.distribution_narrative).toContain('Broader distribution');
+    expect(holders.whale_activity?.data_available).toBe(true);
+    expect(holders.whale_activity?.contextual_interpretation.length).toBeGreaterThan(15);
+
+    const volume = analyzeVolume(agg);
+    expect(volume.volume_signals?.data_available).toBe(true);
+    expect(volume.volume_signals?.relative_volume_ratio).toBeGreaterThan(1.2);
+    expect(volume.volume_signals?.breakout_volume_confirmed).toBe(true);
+
+    const full = await buildFullTokenAnalysis(
+      'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+      'MEMECOIN',
+      '1H',
+      '15M',
+      1500
+    );
+    expect(full.features.feature_version).toBe(CURRENT_FEATURE_VERSION);
+    expect(full.features.leakage_verified).toBe(true);
+    expect(typeof full.features.whale_activity_score).toBe('number');
+    expect(typeof full.features.risk_reward_ratio).toBe('number');
+    expect(full.score_panel.strategy_intelligence).toBeDefined();
+    expect(full.score_panel.discovery?.entry_grade).toBeDefined();
+    expect(
+      assertNoTemporalLeakage(
+        full.features.computed_at_timestamp,
+        full.features as unknown as Record<string, unknown>
+      ).valid
+    ).toBe(true);
+
+    const preds = runBriggEnsembleModels(full.features, 'MEMECOIN', DEFAULT_PRODUCTION_WEIGHTS);
+    expect(preds.raw_opportunity).toBeGreaterThan(0);
   });
 });
 

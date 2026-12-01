@@ -151,8 +151,22 @@ export const LiquidityVolumePanel: React.FC<LiquidityVolumePanelProps> = ({
           <div>
             <h3 className="font-display text-sm font-semibold text-slate-100">Volume Intelligence</h3>
             <p className="text-[11px] text-slate-400">{volume.price_volume_relationship}</p>
+            {volume.volume_signals && (
+              <p className="text-[11px] font-mono text-cyan-300 mt-0.5 tabular-nums">
+                {volume.volume_signals.summary}
+                {volume.volume_signals.divergence_type !== 'NONE'
+                  ? ` · ${volume.volume_signals.divergence_type.replace('_', ' ')}`
+                  : ''}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-4 font-mono text-[11px] tabular-nums">
+            {volume.volume_signals?.relative_volume_ratio !== null &&
+              volume.volume_signals?.relative_volume_ratio !== undefined && (
+                <span>
+                  Rel Vol: <strong className="text-cyan-300">{volume.volume_signals.relative_volume_ratio.toFixed(2)}x</strong>
+                </span>
+              )}
             <span>
               Organic Est: <strong className="text-emerald-400">{volume.estimated_organic_pct}%</strong>
             </span>

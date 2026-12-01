@@ -400,10 +400,30 @@ export const TokenScanner: React.FC<TokenScannerProps> = ({
                     <strong className={t.risk_score >= 70 ? 'text-[#FF4D6A]' : 'text-slate-200'}>
                       {t.risk_score}
                     </strong>
-                    <span className="text-slate-600 mx-1">/</span>
-                    {t.confidence_pct}%
+                    {typeof t.risk_reward_ratio === 'number' && (
+                      <>
+                        <span className="text-slate-600 mx-1">·</span>
+                        <span className={t.risk_reward_ratio >= 1.8 ? 'text-[#00E599]' : 'text-slate-300'}>
+                          {t.risk_reward_ratio.toFixed(1)}R
+                        </span>
+                      </>
+                    )}
                   </span>
                   <span className="inline-flex items-center gap-1.5 min-w-0 justify-end">
+                    {t.entry_grade && (
+                      <span
+                        className={`text-[9px] font-semibold shrink-0 ${
+                          t.entry_grade === 'GOOD ENTRY'
+                            ? 'text-[#00E599]'
+                            : t.entry_grade === 'WEAK ENTRY'
+                            ? 'text-amber-300'
+                            : 'text-[#FF4D6A]'
+                        }`}
+                        title={`Entry Quality: ${t.entry_grade} (${t.entry_quality_score ?? '--'}/100)`}
+                      >
+                        {t.entry_grade === 'GOOD ENTRY' ? 'GOOD' : t.entry_grade === 'WEAK ENTRY' ? 'WEAK' : 'BAD'}
+                      </span>
+                    )}
                     {t.pullback_classification === 'HEALTHY_PULLBACK' && (
                       <span
                         className="text-[9px] font-semibold text-cyan-300 shrink-0"

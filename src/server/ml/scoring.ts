@@ -99,8 +99,17 @@ export function computeBriggScorePanel(params: {
   const w5m = volume.windows.find((w) => w.timeframe === '5M') || volume.windows[0];
   const w1h = volume.windows.find((w) => w.timeframe === '1H') || volume.windows[0];
   const lastCandle = chart.candles[chart.candles.length - 1];
+  const recentSlice = chart.candles.slice(-24);
+  const recentHigh = recentSlice.reduce((mx, c) => Math.max(mx, c.high), forensics.price_usd);
+  const recentLow = recentSlice.reduce((mn, c) => Math.min(mn, c.low), forensics.price_usd);
+  const atrPct =
+    lastCandle?.atr14 && forensics.price_usd > 0
+      ? Number(((lastCandle.atr14 / forensics.price_usd) * 100).toFixed(2))
+      : chart.volatility_pct;
+
   const liveSignal = evaluateLiveSignal({
     mode,
+    horizon,
     price_usd: forensics.price_usd,
     price_change_5m: forensics.price_change_5m,
     price_change_1h: forensics.price_change_1h,
@@ -111,23 +120,39 @@ export function computeBriggScorePanel(params: {
     liquidity_usd: liquidity.current_liquidity_usd,
     liquidity_growth_1h_pct: liquidity.liquidity_growth_1h_pct,
     liquidity_change_during_dumps_pct: liquidity.liquidity_change_during_dumps_pct,
+    liquidity_risk_score: liquidity.liquidity_risk_score,
     volume_acceleration_pct: volume.volume_acceleration_pct,
+    volume_ratio: volume.volume_signals?.relative_volume_ratio,
+    volume_quality_score: volume.volume_quality_score,
     volatility_pct: chart.volatility_pct,
+    atr_pct: atrPct,
     rsi14: lastCandle?.rsi14 ?? 50,
     ema9: lastCandle?.ema9 ?? forensics.price_usd,
     ema21: lastCandle?.ema21 ?? forensics.price_usd,
     vwap: lastCandle?.vwap ?? forensics.price_usd,
     support_level: chart.support_levels[0] ?? forensics.price_usd * 0.94,
     resistance_level: chart.resistance_levels[0] ?? forensics.price_usd * 1.08,
+    recent_high: recentHigh,
+    recent_low: recentLow,
     execution_quality: slippage.execution_quality_score,
     sniper_pct: holders.sniper_analysis.supply_pct,
     bundle_pct: holders.bundle_analysis.combined_supply_pct,
+    top_10_concentration_pct: holders.top_10_concentration_pct,
+    distribution_health_score: holders.distribution_health_score,
+    whale_activity_score: holders.whale_activity?.activity_score,
+    whale_net_flow: holders.whale_activity?.net_flow,
+    whale_risk_flag: holders.whale_activity?.risk_flag,
+    whale_contextual_interpretation: holders.whale_activity?.contextual_interpretation,
     social_momentum: social.social_momentum_score,
     market_regime_score: features.market_regime_encoded,
     market_regime_label: regime.regime,
     wash_trading_risk: volume.anomalies.wash_trading_risk,
     bot_activity_score: volume.anomalies.bot_activity_score,
     ml_buy_probability_override: Math.round(ml.raw_opportunity),
+    brigg_opportunity_score: baseOpportunityScore,
+    holder_data_available: holders.holder_tiers?.data_available ?? holders.holder_count > 0,
+    volume_data_available: volume.volume_signals?.data_available ?? volume.reported_volume_24h_usd > 0,
+    liquidity_data_available: liquidity.current_liquidity_usd > 0,
     trigger_source: 'INITIAL_ANALYSIS',
   });
 
@@ -145,6 +170,7 @@ export function computeBriggScorePanel(params: {
     baseOpportunityScore,
     confidencePct,
     preDump: liveSignal.pre_dump,
+    strategyIntelligence: liveSignal.strategy_intelligence,
     freshnessSeconds,
     presetMinLiquidityUsd,
   });
@@ -248,6 +274,11 @@ export function computeBriggScorePanel(params: {
   if (liveSignal.decision_flow.blocked_or_changed_reason) {
     conflicting.unshift(liveSignal.decision_flow.blocked_or_changed_reason);
   }
+  if (liveSignal.strategy_intelligence) {
+    for (const mf of liveSignal.strategy_intelligence.missing_features) {
+      if (!missingData.includes(mf)) missingData.push(mf);
+    }
+  }
 
   return {
     token_address: tokenAddress,
@@ -271,6 +302,7 @@ export function computeBriggScorePanel(params: {
     discovery,
     live_signal: liveSignal,
     no_trade: noTrade,
+    strategy_intelligence: liveSignal.strategy_intelligence,
     model_outputs: {
       momentum_score: ml.momentum_score,
       liquidity_score: ml.liquidity_score,

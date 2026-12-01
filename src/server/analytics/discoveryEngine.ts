@@ -13,6 +13,7 @@ import type {
   ScannerTokenSummary,
   SlippageExecutionEstimate,
   SocialIntelligence,
+  StrategyIntelligenceAssessment,
   TokenForensics,
   VolumeIntelligence,
 } from '../../shared/types.ts';
@@ -68,6 +69,7 @@ export function evaluateTokenDiscovery(params: {
   baseOpportunityScore: number;
   confidencePct: number;
   preDump: PreDumpAssessment;
+  strategyIntelligence?: StrategyIntelligenceAssessment;
   freshnessSeconds: number;
   presetMinLiquidityUsd?: number;
 }): DiscoveryEvaluation {
@@ -84,6 +86,7 @@ export function evaluateTokenDiscovery(params: {
     baseOpportunityScore,
     confidencePct,
     preDump,
+    strategyIntelligence,
     freshnessSeconds,
     presetMinLiquidityUsd,
   } = params;
@@ -247,9 +250,42 @@ export function evaluateTokenDiscovery(params: {
   if (liquidity.lp_status === 'PARTIAL') liquidityRiskPenalty += 4;
   liquidityRiskPenalty = Math.min(24, liquidityRiskPenalty);
 
+  // 5b. Unsustainable Pump Exhaustion & Poor R/R Penalty (prevents unsafe pumps from dominating ranking)
+  let pumpExhaustionPenalty = 0;
+  if (strategyIntelligence) {
+    if (strategyIntelligence.momentum_regime.pump_sustainability === 'EXHAUSTION_PUMP') {
+      pumpExhaustionPenalty += 12;
+    } else if (strategyIntelligence.momentum_regime.pump_sustainability === 'EXTENDED_CAUTION') {
+      pumpExhaustionPenalty += 5;
+    }
+    if (strategyIntelligence.risk_reward.risk_reward_ratio < 1.1) {
+      pumpExhaustionPenalty += 6;
+    }
+    if (strategyIntelligence.entry_quality.resistance_warning) {
+      pumpExhaustionPenalty += 4;
+    }
+    if (holders.whale_activity?.net_flow === 'DISTRIBUTING') {
+      pumpExhaustionPenalty += 5;
+    }
+  }
+  pumpExhaustionPenalty = Math.min(22, pumpExhaustionPenalty);
+
+  const rrBonus =
+    strategyIntelligence && strategyIntelligence.risk_reward.risk_reward_ratio >= 2.1
+      ? 4
+      : strategyIntelligence && strategyIntelligence.entry_quality.grade === 'GOOD ENTRY'
+      ? 3
+      : 0;
+
   // 6. Final Risk-Adjusted Opportunity Score
   const finalOpportunityScore = clamp(
-    baseOpportunityScore - dumpPenalty - manipulationPenalty - liquidityRiskPenalty - scamSafetyPenalty,
+    baseOpportunityScore +
+      rrBonus -
+      dumpPenalty -
+      manipulationPenalty -
+      liquidityRiskPenalty -
+      scamSafetyPenalty -
+      pumpExhaustionPenalty,
     2,
     97
   );
@@ -350,6 +386,22 @@ export function evaluateTokenDiscovery(params: {
     });
   }
 
+  if (pumpExhaustionPenalty > 0) {
+    rankBreakdown.push({
+      label: 'Pump / R-R Guard',
+      delta: -pumpExhaustionPenalty,
+      detail:
+        strategyIntelligence?.momentum_regime.summary ||
+        `Exhaustion / R-R penalty (-${pumpExhaustionPenalty})`,
+    });
+  } else if (rrBonus > 0 && strategyIntelligence) {
+    rankBreakdown.push({
+      label: 'Entry & R/R Edge',
+      delta: rrBonus,
+      detail: `${strategyIntelligence.entry_quality.grade} · ${strategyIntelligence.risk_reward.summary}`,
+    });
+  }
+
   const diversityBucket = getBucketForToken({
     marketCapUsd: forensics.market_cap_usd,
     ageMinutes: forensics.age_minutes,
@@ -368,6 +420,12 @@ export function evaluateTokenDiscovery(params: {
       ? `Constructive pullback on stable LP ($${Math.round(liquidity.current_liquidity_usd).toLocaleString()})`
       : `Risk-adjusted Opp ${finalOpportunityScore}/100 · Buy ${Math.round(buyShare1h * 100)}% · Risk ${risk.overall_risk}/100`;
 
+  const riskQualityScore = clamp(100 - risk.overall_risk);
+  const entryQualityScore = strategyIntelligence?.entry_quality.score ?? clamp((finalOpportunityScore + riskQualityScore) / 2);
+  const entryGrade =
+    strategyIntelligence?.entry_quality.grade ??
+    (entryQualityScore >= 66 ? 'GOOD ENTRY' : entryQualityScore >= 46 ? 'WEAK ENTRY' : 'BAD ENTRY');
+
   return {
     discovery_state: discoveryState,
     base_opportunity_score: baseOpportunityScore,
@@ -383,6 +441,12 @@ export function evaluateTokenDiscovery(params: {
     rank_breakdown: rankBreakdown,
     diversity_bucket: diversityBucket,
     summary_reason: summaryReason,
+    opportunity_quality_score: finalOpportunityScore,
+    risk_quality_score: riskQualityScore,
+    entry_quality_score: entryQualityScore,
+    entry_grade: entryGrade,
+    risk_reward_ratio: strategyIntelligence?.risk_reward.risk_reward_ratio,
+    pump_exhaustion_penalty: pumpExhaustionPenalty,
   };
 }
 

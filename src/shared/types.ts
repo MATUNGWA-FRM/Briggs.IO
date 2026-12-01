@@ -88,6 +88,7 @@ export interface LiveSignalState {
   entry_context: string;
   stop_context: string;
   target_context: string;
+  strategy_intelligence?: StrategyIntelligenceAssessment;
 }
 
 export type DiscoveryState =
@@ -124,6 +125,12 @@ export interface DiscoveryEvaluation {
   rank_breakdown: DiscoveryRankContribution[];
   diversity_bucket: string;
   summary_reason: string;
+  opportunity_quality_score?: number;
+  risk_quality_score?: number;
+  entry_quality_score?: number;
+  entry_grade?: EntryQualityGrade;
+  risk_reward_ratio?: number;
+  pump_exhaustion_penalty?: number;
 }
 
 export interface ScannerFunnelStats {
@@ -361,6 +368,16 @@ export interface VolumeWindowMetrics {
   unique_traders: number;
 }
 
+export interface VolumeSignalDetail {
+  relative_volume_ratio: number | null;
+  breakout_volume_confirmed: boolean;
+  breakdown_volume_confirmed: boolean;
+  exhaustion_detected: boolean;
+  divergence_type: 'NONE' | 'BULLISH_DIVERGENCE' | 'BEARISH_DIVERGENCE';
+  summary: string;
+  data_available: boolean;
+}
+
 export interface VolumeIntelligence {
   windows: VolumeWindowMetrics[];
   reported_volume_24h_usd: number;
@@ -377,6 +394,7 @@ export interface VolumeIntelligence {
     | 'Price DOWN + Volume UP (Selling Pressure)'
     | 'Price DOWN + Volume DOWN (Slowing Selling)'
     | 'Range / Neutral';
+  volume_signals?: VolumeSignalDetail;
   anomalies: {
     wash_trading_risk: 'LOW' | 'ELEVATED' | 'HIGH';
     bot_activity_score: number;
@@ -436,6 +454,34 @@ export interface WalletCluster {
   evidence: string;
 }
 
+export interface HolderTiersSummary {
+  normal_count: number;
+  normal_supply_pct: number;
+  large_count: number;
+  large_supply_pct: number;
+  whale_count: number;
+  whale_supply_pct: number;
+  very_large_count: number;
+  very_large_supply_pct: number;
+  coordinated_count: number;
+  coordinated_supply_pct: number;
+  largest_holder_pct: number;
+  distribution_narrative: string;
+  data_available: boolean;
+}
+
+export interface WhaleActivityAssessment {
+  activity_score: number; // 0..100 (50 = neutral, >60 = constructive accumulation, <40 = distribution)
+  net_flow: 'ACCUMULATING' | 'MIXED' | 'DISTRIBUTING' | 'UNAVAILABLE';
+  large_buys_count: number;
+  large_sells_count: number;
+  repeated_transfers_count: number;
+  concentration_change_1h_pct: number;
+  contextual_interpretation: string;
+  risk_flag: boolean;
+  data_available: boolean;
+}
+
 export interface HolderIntelligence {
   holder_count: number;
   holder_growth_1h_pct: number;
@@ -465,6 +511,8 @@ export interface HolderIntelligence {
     combined_supply_pct: number;
     clusters: WalletCluster[];
   };
+  holder_tiers?: HolderTiersSummary;
+  whale_activity?: WhaleActivityAssessment;
   red_flags: Array<{
     type:
       | 'Giant Holder'
@@ -702,6 +750,98 @@ export interface NoTradeEvaluation {
   reasons: string[];
 }
 
+export type EntryQualityGrade = 'GOOD ENTRY' | 'WEAK ENTRY' | 'BAD ENTRY';
+
+export type PumpSustainabilityState =
+  | 'HEALTHY_CONTINUATION'
+  | 'EXTENDED_CAUTION'
+  | 'EXHAUSTION_PUMP'
+  | 'NEUTRAL';
+
+export type PostDumpClassification =
+  | 'NOT_DUMPING'
+  | 'TEMPORARY_CORRECTION'
+  | 'PANIC_SELLING'
+  | 'GENUINE_BREAKDOWN'
+  | 'LIQUIDITY_EVENT'
+  | 'POTENTIAL_RECOVERY';
+
+export type ThesisStatus = 'INTACT' | 'STRENGTHENING' | 'WEAKENING' | 'INVALIDATED';
+
+export interface StrategyIntelligenceAssessment {
+  entry_quality: {
+    grade: EntryQualityGrade;
+    score: number; // 0..100
+    anti_chasing_warning?: string;
+    resistance_warning?: string;
+    summary: string;
+    checklist: Array<{
+      factor: string;
+      status: 'SUPPORTIVE' | 'MIXED' | 'UNFAVORABLE' | 'UNAVAILABLE';
+      detail: string;
+    }>;
+  };
+  momentum_regime: {
+    pump_sustainability: PumpSustainabilityState;
+    post_dump_regime: PostDumpClassification;
+    pump_risk_score: number; // 0..100
+    summary: string;
+  };
+  structure: {
+    nearest_support: number;
+    nearest_resistance: number;
+    recent_high: number;
+    recent_low: number;
+    support_proximity_pct: number;
+    resistance_proximity_pct: number;
+    breakout_status:
+      | 'NONE'
+      | 'BREAKOUT_CONFIRMED'
+      | 'RETEST_HOLDING'
+      | 'RESISTANCE_CAPPED'
+      | 'SUPPORT_BREAKDOWN';
+    market_structure_strength: number; // 0..100
+  };
+  risk_reward: {
+    potential_reward_pct: number;
+    potential_risk_pct: number;
+    risk_reward_ratio: number;
+    rating: 'FAVORABLE' | 'BALANCED' | 'POOR';
+    summary: string;
+  };
+  risk_protection: {
+    adaptive_stop_price: number;
+    stop_distance_pct: number;
+    basis: string;
+    reasoning: string;
+  };
+  exit_management: {
+    initial_tp_price: number;
+    secondary_tp_price: number;
+    trailing_exit_zone: number;
+    warning_zone_price: number;
+    strong_exit_condition: string;
+  };
+  thesis_monitoring: {
+    thesis_status: ThesisStatus;
+    reassessment_note: string;
+    active_alerts: string[];
+  };
+  horizon_profile: {
+    horizon: Horizon;
+    emphasis: string;
+    momentum_weight: number;
+    trend_structure_weight: number;
+    holder_whale_weight: number;
+  };
+  provenance: {
+    rule_based_assessment: string;
+    ml_prediction: string;
+    combined_brigg_assessment: string;
+  };
+  missing_features: string[];
+}
+
 export interface EngineeredFeatures {
   feature_version: string;
   computed_at_timestamp: string; // T boundary
@@ -726,6 +866,14 @@ export interface EngineeredFeatures {
   execution_quality: number;
   data_freshness_score: number;
   paid_promotion_flag: number;
+  whale_activity_score?: number;
+  support_proximity_pct?: number;
+  resistance_proximity_pct?: number;
+  breakout_confirmation_score?: number;
+  pump_risk_score?: number;
+  risk_reward_ratio?: number;
+  market_structure_strength?: number;
+  liquidity_risk_score?: number;
   leakage_verified: boolean;
 }
 
@@ -746,6 +894,7 @@ export interface BriggScorePanelData {
   discovery?: DiscoveryEvaluation;
   live_signal: LiveSignalState;
   no_trade: NoTradeEvaluation;
+  strategy_intelligence?: StrategyIntelligenceAssessment;
   model_outputs: {
     momentum_score: number;
     liquidity_score: number;
@@ -939,6 +1088,11 @@ export interface ScannerTokenSummary {
   pre_dump_risk_pct?: number;
   live_signal?: LiveSignalType;
   decision_status?: SignalDecisionFlow['decision_status'];
+  entry_grade?: EntryQualityGrade;
+  entry_quality_score?: number;
+  risk_reward_ratio?: number;
+  whale_net_flow?: WhaleActivityAssessment['net_flow'];
+  thesis_status?: ThesisStatus;
   ranking_explanation: string;
   has_source_conflict: boolean;
   data_status: DataStatus;

@@ -22,15 +22,17 @@ export const AnalysisOverviewPanel: React.FC<AnalysisOverviewPanelProps> = ({
       {/* Executive 4-Card Summary */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="p-3 rounded-sm border border-[#1E2330] bg-[#0C0E14]">
-          <div className="text-[11px] text-slate-400">Model Signal & Regime</div>
+          <div className="text-[11px] text-slate-400">Model Signal &amp; Regime</div>
           <div className="font-display text-base font-bold text-slate-100 mt-0.5">
             {score_panel.action_state}
           </div>
           <div className="font-mono text-[11px] text-slate-300 mt-1 tabular-nums">
             Opp {score_panel.opportunity_score}/100 · Conf {score_panel.confidence_pct}%
           </div>
-          <div className="font-mono text-[10px] text-[#C4B5FD] mt-0.5">
-            Regime: {score_panel.market_regime}
+          <div className="font-mono text-[10px] text-[#C4B5FD] mt-0.5 tabular-nums">
+            {score_panel.strategy_intelligence
+              ? `${score_panel.strategy_intelligence.entry_quality.grade} · R/R ${score_panel.strategy_intelligence.risk_reward.risk_reward_ratio}x · ${score_panel.strategy_intelligence.thesis_monitoring.thesis_status}`
+              : `Regime: ${score_panel.market_regime}`}
           </div>
         </div>
 

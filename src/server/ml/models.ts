@@ -20,7 +20,7 @@ export interface LearnedModelWeights {
 
 export const DEFAULT_PRODUCTION_WEIGHTS: LearnedModelWeights = {
   version: 'v1.3',
-  feature_version: 'f_v2.1',
+  feature_version: 'f_v2.2',
   calibration_validated: true,
   platt_a: -2.15,
   platt_b: 0.92,
@@ -66,46 +66,63 @@ export function runBriggEnsembleModels(
   mode: BriggMode,
   modelWeights: LearnedModelWeights = DEFAULT_PRODUCTION_WEIGHTS
 ): SubModelPredictions {
+  const whaleAct = f.whale_activity_score ?? 50;
+  const breakoutScore = f.breakout_confirmation_score ?? 50;
+  const pumpRisk = f.pump_risk_score ?? 35;
+  const rrRatio = f.risk_reward_ratio ?? 1.5;
+  const structureStrength = f.market_structure_strength ?? 50;
+  const liqRisk = f.liquidity_risk_score ?? 45;
+  const resProx = f.resistance_proximity_pct ?? 6;
+
   // 1. Momentum Model (short-term emphasis in SHITCOIN mode, persistence in MEMECOIN mode)
   const momRaw =
-    mode === 'SHITCOIN'
-      ? 48 + f.price_return_5m * 2.2 + f.price_return_1h * 0.9 + f.buy_sell_imbalance * 28 - Math.max(0, f.volatility_1h - 8) * 1.5
-      : 50 + f.price_return_1h * 1.1 + f.buy_sell_imbalance * 22 + Math.min(20, f.token_age_minutes / 60);
+    (mode === 'SHITCOIN'
+      ? 46 + f.price_return_5m * 2.0 + f.price_return_1h * 0.85 + f.buy_sell_imbalance * 26 - Math.max(0, f.volatility_1h - 8) * 1.4
+      : 48 + f.price_return_1h * 1.0 + f.buy_sell_imbalance * 20 + Math.min(18, f.token_age_minutes / 60)) +
+    (breakoutScore - 50) * 0.22 +
+    (structureStrength - 50) * 0.18 -
+    Math.max(0, pumpRisk - 55) * 0.28 +
+    (rrRatio >= 1.8 ? 4 : rrRatio < 1.1 ? -5 : 0);
   const momentum_score = clamp(momRaw);
 
   // 2. Liquidity Model
   const liqRaw =
     45 +
     f.liquidity_change_1h * 0.65 +
-    Math.min(30, f.liquidity_to_mc * 320) +
-    (f.execution_quality - 50) * 0.4;
+    Math.min(28, f.liquidity_to_mc * 310) +
+    (f.execution_quality - 50) * 0.35 -
+    (liqRisk - 45) * 0.18;
   const liquidity_score = clamp(liqRaw);
 
   // 3. Volume Model
   const volRaw =
     46 +
     Math.max(-25, Math.min(30, f.volume_acceleration * 0.35)) +
-    f.buy_sell_imbalance * 26 -
-    Math.max(0, f.volume_to_liquidity - 10) * 1.4;
+    f.buy_sell_imbalance * 24 -
+    Math.max(0, f.volume_to_liquidity - 10) * 1.4 +
+    (breakoutScore - 50) * 0.16;
   const volume_score = clamp(volRaw);
 
-  // 4. Wallet Model (higher = healthier distribution)
+  // 4. Wallet Model (higher = healthier distribution & contextual whale support)
   const walRaw =
-    82 -
-    f.top_10_concentration * 0.85 -
+    80 -
+    f.top_10_concentration * 0.82 -
     f.sniper_pct * 0.55 -
-    f.bundle_concentration * 0.85 +
-    Math.max(-12, Math.min(18, f.holder_growth_1h * 0.9));
+    f.bundle_concentration * 0.82 +
+    Math.max(-12, Math.min(16, f.holder_growth_1h * 0.85)) +
+    (whaleAct - 50) * 0.24;
   const wallet_score = clamp(walRaw);
 
   // 5. Risk Model (higher = riskier)
   const riskRaw =
     18 +
-    f.top_10_concentration * 0.72 +
-    f.sniper_pct * 0.5 +
+    f.top_10_concentration * 0.68 +
+    f.sniper_pct * 0.48 +
     f.insider_exposure * 0.32 +
-    f.bundle_concentration * 0.65 -
-    Math.min(15, f.liquidity_to_mc * 140);
+    f.bundle_concentration * 0.62 -
+    Math.min(15, f.liquidity_to_mc * 135) +
+    Math.max(0, pumpRisk - 50) * 0.25 +
+    (resProx < 1.5 ? 4 : 0);
   const risk_model_score = clamp(riskRaw);
 
   // 6. Social Model
@@ -116,12 +133,13 @@ export function runBriggEnsembleModels(
     f.paid_promotion_flag * 3; // small adjustment only; Paid != Unsafe
   const social_model_score = clamp(socRaw);
 
-  // 7. Anomaly Model (detects extreme divergence / wash / sudden spikes)
+  // 7. Anomaly Model (detects extreme divergence / wash / sudden exhaustion spikes)
   const anomRaw =
     12 +
-    Math.max(0, f.volume_to_liquidity - 8) * 3.2 +
-    Math.max(0, f.volatility_1h - 7) * 2.8 +
-    f.bundle_concentration * 0.8;
+    Math.max(0, f.volume_to_liquidity - 8) * 3.0 +
+    Math.max(0, f.volatility_1h - 7) * 2.6 +
+    f.bundle_concentration * 0.75 +
+    Math.max(0, pumpRisk - 55) * 0.35;
   const anomaly_score = clamp(anomRaw);
 
   const w = modelWeights.weights;

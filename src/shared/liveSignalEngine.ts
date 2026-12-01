@@ -1,18 +1,22 @@
 import { evaluatePreDumpRisk } from './preDumpEngine.ts';
+import { evaluateStrategyIntelligence } from './strategyIntelligence.ts';
 import {
   DEFAULT_SIGNAL_ENGINE_THRESHOLDS,
   type SignalEngineThresholds,
 } from './terminalSettings.ts';
 import type {
+  BriggMode,
+  Horizon,
   LiveSignalState,
   LiveSignalType,
   SignalDecisionFlow,
   SignalRiskGate,
-  BriggMode,
+  WhaleActivityAssessment,
 } from './types.ts';
 
 export interface LiveSignalInputs {
   mode: BriggMode;
+  horizon?: Horizon;
   price_usd: number;
   price_change_5m: number;
   price_change_1h: number;
@@ -23,23 +27,39 @@ export interface LiveSignalInputs {
   liquidity_usd: number;
   liquidity_growth_1h_pct: number;
   liquidity_change_during_dumps_pct?: number;
+  liquidity_risk_score?: number;
   volume_acceleration_pct: number;
+  volume_ratio?: number | null;
+  volume_quality_score?: number;
   volatility_pct: number;
+  atr_pct?: number;
   rsi14: number;
   ema9: number;
   ema21: number;
   vwap: number;
   support_level: number;
   resistance_level: number;
+  recent_high?: number;
+  recent_low?: number;
   execution_quality: number;
   sniper_pct: number;
   bundle_pct: number;
+  top_10_concentration_pct?: number;
+  distribution_health_score?: number;
+  whale_activity_score?: number;
+  whale_net_flow?: WhaleActivityAssessment['net_flow'];
+  whale_risk_flag?: boolean;
+  whale_contextual_interpretation?: string;
   social_momentum: number;
   market_regime_score: number; // 0..1
   market_regime_label?: string;
   wash_trading_risk?: 'LOW' | 'ELEVATED' | 'HIGH';
   bot_activity_score?: number;
   ml_buy_probability_override?: number; // Optional external ML model prediction probability (0..100)
+  brigg_opportunity_score?: number;
+  holder_data_available?: boolean;
+  volume_data_available?: boolean;
+  liquidity_data_available?: boolean;
   thresholds?: SignalEngineThresholds;
   trigger_source: 'INITIAL_ANALYSIS' | 'LIVE_MARKET_TICK';
   timestamp_ms?: number;
@@ -109,6 +129,55 @@ export function evaluateLiveSignal(input: LiveSignalInputs): LiveSignalState {
   const preDump = evaluatePreDumpRisk({
     ...input,
     thresholds: th,
+  });
+
+  // 3b. Incremental Strategy Intelligence (S/R, R/R, Pump Exhaustion, Adaptive Stop/TP, Thesis Monitoring)
+  const strategy = evaluateStrategyIntelligence({
+    mode: input.mode,
+    horizon: input.horizon,
+    price_usd: input.price_usd,
+    price_change_5m: input.price_change_5m,
+    price_change_1h: input.price_change_1h,
+    buys_5m: input.buys_5m,
+    sells_5m: input.sells_5m,
+    buys_1h: input.buys_1h,
+    sells_1h: input.sells_1h,
+    liquidity_usd: input.liquidity_usd,
+    liquidity_growth_1h_pct: input.liquidity_growth_1h_pct,
+    liquidity_change_during_dumps_pct: input.liquidity_change_during_dumps_pct,
+    liquidity_risk_score: input.liquidity_risk_score,
+    volume_acceleration_pct: input.volume_acceleration_pct,
+    volume_ratio: input.volume_ratio,
+    volume_quality_score: input.volume_quality_score,
+    volatility_pct: input.volatility_pct,
+    atr_pct: input.atr_pct,
+    rsi14: input.rsi14,
+    ema9: input.ema9,
+    ema21: input.ema21,
+    vwap: input.vwap,
+    support_level: input.support_level,
+    resistance_level: input.resistance_level,
+    recent_high: input.recent_high,
+    recent_low: input.recent_low,
+    execution_quality: input.execution_quality,
+    sniper_pct: input.sniper_pct,
+    bundle_pct: input.bundle_pct,
+    top_10_concentration_pct: input.top_10_concentration_pct,
+    distribution_health_score: input.distribution_health_score,
+    whale_activity_score: input.whale_activity_score,
+    whale_net_flow: input.whale_net_flow,
+    whale_risk_flag: input.whale_risk_flag,
+    whale_contextual_interpretation: input.whale_contextual_interpretation,
+    social_momentum: input.social_momentum,
+    market_regime_score: input.market_regime_score,
+    market_regime_label: input.market_regime_label,
+    wash_trading_risk: input.wash_trading_risk,
+    ml_buy_probability_pct: mlBuyProbPct,
+    brigg_opportunity_score: input.brigg_opportunity_score,
+    pre_dump: preDump,
+    holder_data_available: input.holder_data_available,
+    volume_data_available: input.volume_data_available,
+    liquidity_data_available: input.liquidity_data_available,
   });
 
   // Collect synced Bullish vs Bearish factor lists
@@ -261,6 +330,19 @@ export function evaluateLiveSignal(input: LiveSignalInputs): LiveSignalState {
       finalSignal = 'CONFIRMATION REQUIRED';
     }
     blockedReason = `ML BUY (${mlBuyProbPct}%) blocked by ${failedGates.map((g) => g.label.replace(' Gate', '')).join(' + ')}`;
+  } else if (
+    mlDirection === 'BUY' &&
+    allBuyGatesPass &&
+    bullishFactors.length >= 3 &&
+    strategy.momentum_regime.pump_sustainability === 'EXHAUSTION_PUMP' &&
+    (nearResistance || strategy.risk_reward.risk_reward_ratio < 1.15 || input.whale_net_flow === 'DISTRIBUTING')
+  ) {
+    finalSignal = 'CONFIRMATION REQUIRED';
+    decisionStatus = 'DOWNGRADED';
+    blockedReason =
+      strategy.entry_quality.anti_chasing_warning ||
+      strategy.entry_quality.resistance_warning ||
+      `Exhaustion risk (${strategy.momentum_regime.pump_risk_score}/100) with compressed R/R (${strategy.risk_reward.risk_reward_ratio}x) — wait for pullback`;
   } else if (mlDirection === 'BUY' && allBuyGatesPass && bullishFactors.length >= 3) {
     finalSignal = 'BUY';
     decisionStatus = 'ALLOWED';
@@ -327,41 +409,35 @@ export function evaluateLiveSignal(input: LiveSignalInputs): LiveSignalState {
     )
   );
 
-  const signalConfidence = Math.max(
-    40,
-    Math.min(
-      95,
-      Math.round(
-        finalSignal === 'BUY'
-          ? (mlConfidencePct + (100 - preDump.risk_pct)) / 2
-          : finalSignal === 'SELL' || finalSignal === 'DUMP RISK'
-          ? Math.max(mlConfidencePct, preDump.risk_pct)
-          : 50 + Math.abs(compositeScore - 50) * 0.85
-      )
-    )
+  const missingPenalty = Math.min(12, strategy.missing_features.length * 3);
+  const rawSignalConfidence = Math.round(
+    finalSignal === 'BUY'
+      ? (mlConfidencePct + (100 - preDump.risk_pct)) / 2
+      : finalSignal === 'SELL' || finalSignal === 'DUMP RISK'
+      ? Math.max(mlConfidencePct, preDump.risk_pct)
+      : 50 + Math.abs(compositeScore - 50) * 0.85
   );
+  const signalConfidence = Math.max(36, Math.min(95, rawSignalConfidence - missingPenalty));
 
   const entryContext =
     finalSignal === 'BUY'
-      ? `Confirmed above VWAP (${fmtPriceCompact(input.vwap || input.price_usd)}) with ${buyShare5mPct}% 5M buy share`
+      ? `${strategy.entry_quality.grade} (${strategy.entry_quality.score}/100) above VWAP · ${strategy.risk_reward.summary}`
       : decisionStatus === 'BUY BLOCKED'
       ? `Entry blocked — reclaim VWAP (${fmtPriceCompact(input.vwap || input.price_usd)}) & drop Dump Risk <${th.maxDumpRiskForBuyPct}%`
-      : `Stand aside until ${buyShare5mPct < th.minBuyShare5mForBuyPct ? 'buy flow recovers' : 'risk gates clear'}`;
+      : `${strategy.entry_quality.grade} (${strategy.entry_quality.score}/100) · ${
+          strategy.entry_quality.resistance_warning ||
+          strategy.entry_quality.anti_chasing_warning ||
+          (buyShare5mPct < th.minBuyShare5mForBuyPct ? 'Stand aside until buy flow recovers' : 'Await risk gate & R/R confirmation')
+        }`;
 
-  const stopPrice =
-    input.support_level > 0
-      ? Math.min(input.price_usd * 0.96, input.support_level * 0.985)
-      : input.price_usd * 0.92;
-  const targetPrice =
-    input.resistance_level > input.price_usd
-      ? input.resistance_level
-      : input.price_usd * 1.12;
+  const stopPrice = strategy.risk_protection.adaptive_stop_price;
+  const targetPrice = strategy.exit_management.initial_tp_price;
 
-  const stopContext = `Invalidation / Stop near ${fmtPriceCompact(stopPrice)} · Pre-Dump ${preDump.risk_pct}% (${preDump.level})`;
+  const stopContext = `Adaptive stop ${fmtPriceCompact(stopPrice)} (-${strategy.risk_protection.stop_distance_pct}%) · Thesis ${strategy.thesis_monitoring.thesis_status}`;
   const targetContext =
     finalSignal === 'SELL' || finalSignal === 'DUMP RISK' || finalSignal === 'PARTIAL SELL'
-      ? `Protect capital · Watch resistance ${fmtPriceCompact(targetPrice)} only on full reclaim`
-      : `Nearest resistance target ${fmtPriceCompact(targetPrice)}`;
+      ? `Protect capital · Trail ${fmtPriceCompact(strategy.exit_management.trailing_exit_zone)} · Reclaim > ${fmtPriceCompact(targetPrice)}`
+      : `TP1 ${fmtPriceCompact(targetPrice)} / TP2 ${fmtPriceCompact(strategy.exit_management.secondary_tp_price)} (R/R ${strategy.risk_reward.risk_reward_ratio}x)`;
 
   const decisionFlow: SignalDecisionFlow = {
     ml_prediction: {
@@ -405,5 +481,6 @@ export function evaluateLiveSignal(input: LiveSignalInputs): LiveSignalState {
     entry_context: entryContext,
     stop_context: stopContext,
     target_context: targetContext,
+    strategy_intelligence: strategy,
   };
 }

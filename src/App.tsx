@@ -723,6 +723,7 @@ export default function App() {
           const win1h = activeAnalysis.volume.windows.find((w) => w.timeframe === '1H');
           const nextSignal = evaluateLiveSignal({
             mode: modeRef.current,
+            horizon: activeAnalysis.score_panel.horizon,
             price_usd: tick.price_usd,
             price_change_5m: tick.price_change_5m,
             price_change_1h: tick.price_change_1h,
@@ -733,7 +734,10 @@ export default function App() {
             liquidity_usd: tick.liquidity_usd,
             liquidity_growth_1h_pct: activeAnalysis.liquidity.liquidity_growth_1h_pct,
             liquidity_change_during_dumps_pct: activeAnalysis.liquidity.liquidity_change_during_dumps_pct,
+            liquidity_risk_score: activeAnalysis.liquidity.liquidity_risk_score,
             volume_acceleration_pct: activeAnalysis.volume.volume_acceleration_pct,
+            volume_ratio: activeAnalysis.volume.volume_signals?.relative_volume_ratio,
+            volume_quality_score: activeAnalysis.volume.volume_quality_score,
             volatility_pct: activeAnalysis.chart.volatility_pct,
             rsi14: nextRsi,
             ema9: nextEma9,
@@ -744,6 +748,12 @@ export default function App() {
             execution_quality: activeAnalysis.score_panel.execution_quality,
             sniper_pct: activeAnalysis.holders.sniper_analysis.supply_pct,
             bundle_pct: activeAnalysis.holders.bundle_analysis.combined_supply_pct,
+            top_10_concentration_pct: activeAnalysis.holders.top_10_concentration_pct,
+            distribution_health_score: activeAnalysis.holders.distribution_health_score,
+            whale_activity_score: activeAnalysis.holders.whale_activity?.activity_score,
+            whale_net_flow: activeAnalysis.holders.whale_activity?.net_flow,
+            whale_risk_flag: activeAnalysis.holders.whale_activity?.risk_flag,
+            whale_contextual_interpretation: activeAnalysis.holders.whale_activity?.contextual_interpretation,
             social_momentum: activeAnalysis.social.social_momentum_score,
             market_regime_score: activeAnalysis.features.market_regime_encoded,
             market_regime_label: activeAnalysis.score_panel.market_regime,
@@ -751,6 +761,13 @@ export default function App() {
             bot_activity_score: activeAnalysis.volume.anomalies.bot_activity_score,
             ml_buy_probability_override:
               activeAnalysis.score_panel.live_signal?.decision_flow.ml_prediction.buy_probability_pct,
+            brigg_opportunity_score: activeAnalysis.score_panel.opportunity_score,
+            holder_data_available:
+              activeAnalysis.holders.holder_tiers?.data_available ?? activeAnalysis.holders.holder_count > 0,
+            volume_data_available:
+              activeAnalysis.volume.volume_signals?.data_available ??
+              activeAnalysis.volume.reported_volume_24h_usd > 0,
+            liquidity_data_available: tick.liquidity_usd > 0,
             thresholds: signalThresholds,
             trigger_source: 'LIVE_MARKET_TICK',
             timestamp_ms: tick.timestamp_ms,

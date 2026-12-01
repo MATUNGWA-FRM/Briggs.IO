@@ -10,7 +10,7 @@ import type {
   VolumeIntelligence,
 } from '../../shared/types.ts';
 
-export const CURRENT_FEATURE_VERSION = 'f_v2.1';
+export const CURRENT_FEATURE_VERSION = 'f_v2.2';
 
 export interface FeatureDefinition {
   name: keyof EngineeredFeatures;
@@ -122,6 +122,54 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
     source: 'brigg_aggregator',
     missing_behavior: '0 (triggers No-Trade Engine)',
   },
+  {
+    name: 'whale_activity_score',
+    definition: '0-100 contextual large-holder accumulation vs distribution score at T',
+    source: 'gmgn / brigg_holders',
+    missing_behavior: 'Neutral 50 and flag UNAVAILABLE',
+  },
+  {
+    name: 'support_proximity_pct',
+    definition: 'Percentage distance of price above nearest structural support at T',
+    source: 'brigg_chart_engine',
+    missing_behavior: 'Impute conservative 5.0%',
+  },
+  {
+    name: 'resistance_proximity_pct',
+    definition: 'Percentage headroom from spot price to nearest resistance at T',
+    source: 'brigg_chart_engine',
+    missing_behavior: 'Impute neutral 6.0%',
+  },
+  {
+    name: 'breakout_confirmation_score',
+    definition: '0-100 volume-confirmed breakout/retest structure score at T',
+    source: 'brigg_chart_engine / volume',
+    missing_behavior: 'Impute neutral 50',
+  },
+  {
+    name: 'pump_risk_score',
+    definition: '0-100 unsustainable pump exhaustion & spike risk score at T',
+    source: 'brigg_strategy_engine',
+    missing_behavior: 'Impute 35 (moderate caution)',
+  },
+  {
+    name: 'risk_reward_ratio',
+    definition: 'Estimated upside-to-TP1 divided by adaptive stop-loss risk distance at T',
+    source: 'brigg_strategy_engine',
+    missing_behavior: 'Impute 1.2x',
+  },
+  {
+    name: 'market_structure_strength',
+    definition: '0-100 EMA/VWAP/S-R/flow structural integrity score at T',
+    source: 'brigg_strategy_engine',
+    missing_behavior: 'Impute neutral 50',
+  },
+  {
+    name: 'liquidity_risk_score',
+    definition: '0-100 liquidity depth & LP fragility score at T',
+    source: 'dexscreener / mevx',
+    missing_behavior: 'Impute conservative 60',
+  },
 ];
 
 const FORBIDDEN_FUTURE_KEYS = new Set([
@@ -224,6 +272,61 @@ export function buildEngineeredFeatures(params: {
   };
 
   const freshnessScore = Math.max(0, Math.min(100, Math.round(100 - freshnessSeconds * 0.45)));
+  const price = Math.max(1e-9, forensics.price_usd || 1e-9);
+  const nearestSupport = chart.support_levels[0] ?? price * 0.93;
+  const nearestResistance = chart.resistance_levels[0] ?? price * 1.1;
+  const supportProxPct = Number((((price - nearestSupport) / price) * 100).toFixed(2));
+  const resistanceProxPct = Number((((nearestResistance - price) / price) * 100).toFixed(2));
+  const lastCandle = chart.candles[chart.candles.length - 1];
+  const aboveVwap = lastCandle?.vwap ? price >= lastCandle.vwap * 0.996 : true;
+  const emaBull =
+    lastCandle?.ema9 !== undefined && lastCandle?.ema21 !== undefined
+      ? lastCandle.ema9 >= lastCandle.ema21
+      : forensics.price_change_1h >= 0;
+
+  const relVol = volume.volume_signals?.relative_volume_ratio ?? 1;
+  const breakoutConf = Math.max(
+    10,
+    Math.min(
+      95,
+      Math.round(
+        45 +
+          (volume.volume_signals?.breakout_volume_confirmed ? 24 : 0) +
+          (emaBull && aboveVwap ? 14 : -14) +
+          buySellImbalance * 25
+      )
+    )
+  );
+  const pumpRisk = Math.max(
+    10,
+    Math.min(
+      95,
+      Math.round(
+        24 +
+          (forensics.price_change_1h > 30 ? 22 : forensics.price_change_1h > 18 ? 10 : 0) +
+          (volume.volume_signals?.exhaustion_detected ? 20 : 0) +
+          (holders.top_10_concentration_pct >= 38 ? 12 : 0) +
+          (liquidity.current_liquidity_usd < 15_000 ? 15 : 0)
+      )
+    )
+  );
+  const stopDistPct = Math.max(2.5, Math.min(20, Math.max(chart.volatility_pct * 1.15, supportProxPct + 1.5)));
+  const rewardPct = Math.max(1.5, resistanceProxPct > 2 ? resistanceProxPct : chart.volatility_pct * 2.1);
+  const rrRatio = Number((rewardPct / stopDistPct).toFixed(2));
+  const structureStrength = Math.max(
+    10,
+    Math.min(
+      95,
+      Math.round(
+        50 +
+          (emaBull ? 12 : -10) +
+          (aboveVwap ? 10 : -10) +
+          (supportProxPct >= 0 ? 8 : -16) +
+          buySellImbalance * 18 -
+          (liquidity.liquidity_growth_1h_pct < -10 ? 12 : 0)
+      )
+    )
+  );
 
   const features: EngineeredFeatures = {
     feature_version: CURRENT_FEATURE_VERSION,
@@ -249,6 +352,14 @@ export function buildEngineeredFeatures(params: {
     execution_quality: executionQuality,
     data_freshness_score: freshnessScore,
     paid_promotion_flag: social.paid_vs_organic.paid_boost_detected ? 1 : 0,
+    whale_activity_score: holders.whale_activity?.activity_score ?? 50,
+    support_proximity_pct: supportProxPct,
+    resistance_proximity_pct: resistanceProxPct,
+    breakout_confirmation_score: breakoutConf,
+    pump_risk_score: pumpRisk,
+    risk_reward_ratio: rrRatio,
+    market_structure_strength: structureStrength,
+    liquidity_risk_score: liquidity.liquidity_risk_score,
     leakage_verified: true,
   };
 
