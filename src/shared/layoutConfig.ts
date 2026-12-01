@@ -33,12 +33,17 @@ export const WORKSPACE_TABS_META: WorkspaceTabMeta[] = [
   { id: 'CHECKLIST_PREDICTIONS', label: 'Checklist & ML', description: 'Automated rules, logged snapshots & overrides' },
 ];
 
+export type WorkspaceDensity = 'COMPACT' | 'COMFORTABLE';
+export type ScannerDockSide = 'LEFT' | 'RIGHT';
+
 export interface WorkspaceLayoutState {
   presetId: LayoutPresetId;
   showScanner: boolean;
   showChart: boolean;
   showLowerPanel: boolean;
   showScorePanel: boolean;
+  density: WorkspaceDensity;
+  scannerSide: ScannerDockSide;
   leftWidth: number;
   rightWidth: number;
   chartHeight: number;
@@ -55,6 +60,8 @@ export const LAYOUT_PRESETS: Record<Exclude<LayoutPresetId, 'CUSTOM'>, Workspace
     showChart: true,
     showLowerPanel: true,
     showScorePanel: true,
+    density: 'COMPACT',
+    scannerSide: 'LEFT',
     leftWidth: 308,
     rightWidth: 332,
     chartHeight: 335,
@@ -76,6 +83,8 @@ export const LAYOUT_PRESETS: Record<Exclude<LayoutPresetId, 'CUSTOM'>, Workspace
     showChart: true,
     showLowerPanel: true,
     showScorePanel: true,
+    density: 'COMPACT',
+    scannerSide: 'LEFT',
     leftWidth: 280,
     rightWidth: 300,
     chartHeight: 455,
@@ -88,6 +97,8 @@ export const LAYOUT_PRESETS: Record<Exclude<LayoutPresetId, 'CUSTOM'>, Workspace
     showChart: false,
     showLowerPanel: true,
     showScorePanel: true,
+    density: 'COMFORTABLE',
+    scannerSide: 'LEFT',
     leftWidth: 288,
     rightWidth: 364,
     chartHeight: 260,
@@ -133,12 +144,19 @@ export function sanitizeLayoutState(raw: unknown): WorkspaceLayoutState {
       ? obj.presetId
       : 'CUSTOM';
 
+  const density: WorkspaceDensity =
+    obj.density === 'COMFORTABLE' ? 'COMFORTABLE' : 'COMPACT';
+  const scannerSide: ScannerDockSide =
+    obj.scannerSide === 'RIGHT' ? 'RIGHT' : 'LEFT';
+
   return {
     presetId,
     showScanner: typeof obj.showScanner === 'boolean' ? obj.showScanner : def.showScanner,
     showChart: typeof obj.showChart === 'boolean' ? obj.showChart : def.showChart,
     showLowerPanel: typeof obj.showLowerPanel === 'boolean' ? obj.showLowerPanel : def.showLowerPanel,
     showScorePanel: typeof obj.showScorePanel === 'boolean' ? obj.showScorePanel : def.showScorePanel,
+    density,
+    scannerSide,
     leftWidth: clampNumber(Number(obj.leftWidth), 230, 460, def.leftWidth),
     rightWidth: clampNumber(Number(obj.rightWidth), 250, 480, def.rightWidth),
     chartHeight: clampNumber(Number(obj.chartHeight), 200, 580, def.chartHeight),

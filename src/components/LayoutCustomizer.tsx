@@ -4,6 +4,8 @@ import {
   LAYOUT_PRESETS,
   WORKSPACE_TABS_META,
   type LayoutPresetId,
+  type ScannerDockSide,
+  type WorkspaceDensity,
   type WorkspaceLayoutState,
   type WorkspaceTabId,
 } from '../shared/layoutConfig';
@@ -13,6 +15,8 @@ export interface LayoutSettingsPanelProps {
   onApplyPreset: (preset: Exclude<LayoutPresetId, 'CUSTOM'>) => void;
   onTogglePanel: (panel: 'showScanner' | 'showChart' | 'showLowerPanel' | 'showScorePanel') => void;
   onToggleTab: (tabId: WorkspaceTabId) => void;
+  onChangeDensity?: (density: WorkspaceDensity) => void;
+  onChangeScannerSide?: (side: ScannerDockSide) => void;
   onResetLayout: () => void;
 }
 
@@ -21,6 +25,8 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
   onApplyPreset,
   onTogglePanel,
   onToggleTab,
+  onChangeDensity,
+  onChangeScannerSide,
   onResetLayout,
 }) => {
   const presetItems: Array<{ id: Exclude<LayoutPresetId, 'CUSTOM'>; label: string; hint: string }> = [
@@ -32,20 +38,21 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
   const panelItems: Array<{
     key: 'showScanner' | 'showChart' | 'showLowerPanel' | 'showScorePanel';
     label: string;
+    desc: string;
   }> = [
-    { key: 'showScanner', label: 'Left Scanner (Trenches)' },
-    { key: 'showChart', label: 'Center Price Chart' },
-    { key: 'showLowerPanel', label: 'Lower Tabs Workspace' },
-    { key: 'showScorePanel', label: 'Right Risk & Score Panel' },
+    { key: 'showScanner', label: 'Token Discovery (Scanner)', desc: 'Trending, Pump & candidate stream' },
+    { key: 'showChart', label: 'Live Chart & Signals', desc: 'Candlesticks, AI overlay & objects' },
+    { key: 'showLowerPanel', label: 'Market Overview & Terminal Tabs', desc: 'Holders, Watchlist context, Trades & Forensics' },
+    { key: 'showScorePanel', label: 'ML / Technical / Risk Score Panel', desc: 'Opportunity, Risk, Pre-Dump & Sim Ticket' },
   ];
 
   return (
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="font-display font-semibold text-slate-100">Workspace Layout</h3>
+          <h3 className="font-display font-semibold text-slate-100">Workspace Layout &amp; Density</h3>
           <p className="text-[11px] text-slate-400">
-            Presets, panel visibility, and modular workspace tabs (saved automatically)
+            Configure Brigg panel visibility, information density, scanner dock side &amp; terminal tabs
           </p>
         </div>
         <button
@@ -57,6 +64,77 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
           Reset Layout
         </button>
       </div>
+
+      {/* Information Density & Scanner Side Positioning */}
+      {(onChangeDensity || onChangeScannerSide) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {onChangeDensity && (
+            <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-2">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                Information Density
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                {(
+                  [
+                    { id: 'COMPACT', label: 'Compact', desc: 'High-density pro desk' },
+                    { id: 'COMFORTABLE', label: 'Comfortable', desc: 'Spacious scan rows' },
+                  ] as const
+                ).map((d) => {
+                  const active = layout.density === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => onChangeDensity(d.id)}
+                      className={`px-2.5 py-1.5 rounded-sm border text-left transition-colors ${
+                        active
+                          ? 'border-[#00E599]/60 bg-[#00E599]/12 text-[#00E599]'
+                          : 'border-[#1E2330] bg-[#0C0E14] text-slate-300 hover:border-[#2C3448]'
+                      }`}
+                    >
+                      <div className="font-semibold">{d.label}</div>
+                      <div className="text-[9px] text-slate-400 font-sans truncate">{d.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {onChangeScannerSide && (
+            <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-2">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                Token Discovery Dock
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                {(
+                  [
+                    { id: 'LEFT', label: 'Left Rail', desc: 'Classic left-to-right scan' },
+                    { id: 'RIGHT', label: 'Right Rail', desc: 'Chart-first left edge' },
+                  ] as const
+                ).map((s) => {
+                  const active = layout.scannerSide === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => onChangeScannerSide(s.id)}
+                      className={`px-2.5 py-1.5 rounded-sm border text-left transition-colors ${
+                        active
+                          ? 'border-[#7C5CFF]/60 bg-[#7C5CFF]/20 text-[#C4B5FD]'
+                          : 'border-[#1E2330] bg-[#0C0E14] text-slate-300 hover:border-[#2C3448]'
+                      }`}
+                    >
+                      <div className="font-semibold">{s.label}</div>
+                      <div className="text-[9px] text-slate-400 font-sans truncate">{s.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Presets */}
       <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-2">
@@ -86,7 +164,7 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
         </div>
         <div className="text-[10px] font-mono text-slate-500">
           {layout.presetId === 'CUSTOM'
-            ? 'Custom dimensions & tabs saved automatically'
+            ? 'Custom dimensions, density & tabs saved automatically'
             : `Active preset: ${LAYOUT_PRESETS[layout.presetId].presetId.replace('_', ' ')}`}
         </div>
       </div>
@@ -94,7 +172,7 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
       {/* Panel Visibility */}
       <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-2">
         <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-          Panels (Show / Hide)
+          Brigg Workspace Panels (Show / Hide)
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           {panelItems.map((item) => {
@@ -104,9 +182,14 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
                 key={item.key}
                 type="button"
                 onClick={() => onTogglePanel(item.key)}
-                className="px-2.5 py-2 rounded-sm border border-[#1E2330] bg-[#0C0E14] hover:border-[#2C3448] flex items-center justify-between text-left"
+                className="px-2.5 py-2 rounded-sm border border-[#1E2330] bg-[#0C0E14] hover:border-[#2C3448] flex items-center justify-between gap-2 text-left"
               >
-                <span className={enabled ? 'text-slate-200' : 'text-slate-500'}>{item.label}</span>
+                <div className="min-w-0">
+                  <div className={`truncate ${enabled ? 'text-slate-200 font-medium' : 'text-slate-500'}`}>
+                    {item.label}
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate">{item.desc}</div>
+                </div>
                 <span
                   className={`w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 ${
                     enabled
@@ -126,7 +209,7 @@ export const LayoutSettingsPanel: React.FC<LayoutSettingsPanelProps> = ({
       <div className="p-3 rounded-sm border border-[#1E2330] bg-[#08090D] space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-            Tabs & Widgets ({layout.openTabs.length}/{WORKSPACE_TABS_META.length})
+            Analysis &amp; Terminal Modules ({layout.openTabs.length}/{WORKSPACE_TABS_META.length})
           </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">

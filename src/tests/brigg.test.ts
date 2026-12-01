@@ -44,8 +44,11 @@ import {
   type BuyNotificationItem,
 } from '../components/BuyNotificationStack.tsx';
 import {
+  BRIGG_NOTIFICATION_CATEGORIES,
+  BRIGG_SOUND_EVENTS,
   DEFAULT_NOTIFICATION_PREFS,
   NOTIFICATION_CHIME_OPTIONS,
+  NOTIFICATION_POSITION_OPTIONS,
   sanitizeNotificationPrefs,
 } from '../shared/notificationConfig.ts';
 import {
@@ -56,7 +59,7 @@ import {
   SUBTITLE_LANGUAGES,
   TUTORIAL_CHAPTER_CATALOG,
 } from '../shared/tutorialCatalog.ts';
-import { playPadreNotificationSound } from '../shared/tutorialAudio.ts';
+import { playBriggEventSound, playPadreNotificationSound } from '../shared/tutorialAudio.ts';
 import {
   getAvailableTutorialVoices,
   pickDefaultVoiceURI,
@@ -563,8 +566,17 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     expect(sanitized.rightWidth).toBe(250);
     expect(sanitized.chartHeight).toBe(200);
     expect(sanitized.showScanner).toBe(false);
+    expect(sanitized.density).toBe('COMPACT');
+    expect(sanitized.scannerSide).toBe('LEFT');
     expect(sanitized.openTabs).toEqual(['GRAPH', 'ANALYSIS']);
     expect(sanitized.activeTab).toBe('GRAPH');
+
+    const customizedLayout = sanitizeLayoutState({
+      density: 'COMFORTABLE',
+      scannerSide: 'RIGHT',
+    });
+    expect(customizedLayout.density).toBe('COMFORTABLE');
+    expect(customizedLayout.scannerSide).toBe('RIGHT');
 
     expect(LAYOUT_PRESETS.CHART_FOCUS.chartHeight).toBeGreaterThan(LAYOUT_PRESETS.DEFAULT.chartHeight);
     expect(LAYOUT_PRESETS.ANALYSIS_FOCUS.openTabs).toContain('ANALYSIS');
@@ -692,7 +704,17 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     // Manual deletion removes target from both pop-up and 2m bar immediately
     expect(removeBuyNotificationById([itemA, itemB], 'buy_2').map((x) => x.id)).toEqual(['buy_1']);
 
-    // Validates 4-corner pop-up screen position, sound preferences, and 9 Padre/effect chime presets
+    // Validates 6 screen positions, maxVisible/duration/autoDismissRelated, 9 Brigg categories, 8 event sounds & 9 chimes
+    expect(NOTIFICATION_POSITION_OPTIONS.map((p) => p.id)).toEqual([
+      'TOP_LEFT',
+      'TOP_CENTER',
+      'TOP_RIGHT',
+      'BOTTOM_LEFT',
+      'BOTTOM_CENTER',
+      'BOTTOM_RIGHT',
+    ]);
+    expect(BRIGG_NOTIFICATION_CATEGORIES).toHaveLength(9);
+    expect(BRIGG_SOUND_EVENTS).toHaveLength(8);
     expect(NOTIFICATION_CHIME_OPTIONS).toHaveLength(9);
     expect(NOTIFICATION_CHIME_OPTIONS.map((c) => c.id)).toEqual([
       'PADRE_DOUBLE',
@@ -705,37 +727,85 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
       'WIND',
       'GUNSHOT',
     ]);
-    expect(sanitizeNotificationPrefs({ position: 'TOP_LEFT', popupsEnabled: false })).toEqual({
-      position: 'TOP_LEFT',
+    expect(sanitizeNotificationPrefs({ position: 'TOP_CENTER', popupsEnabled: false })).toEqual({
+      ...DEFAULT_NOTIFICATION_PREFS,
+      position: 'TOP_CENTER',
       popupsEnabled: false,
-      soundEnabled: DEFAULT_NOTIFICATION_PREFS.soundEnabled,
-      soundVolume: DEFAULT_NOTIFICATION_PREFS.soundVolume,
-      chimeId: DEFAULT_NOTIFICATION_PREFS.chimeId,
     });
+    expect(sanitizeNotificationPrefs({ position: 'BOTTOM_CENTER' }).position).toBe('BOTTOM_CENTER');
     expect(
       sanitizeNotificationPrefs({
         position: 'INVALID_POS',
+        maxVisible: 99,
+        displayDurationMs: 25_000,
+        autoDismissRelated: false,
         soundEnabled: false,
         soundVolume: 4,
         chimeId: 'DRAGON',
+        categories: { SCAM_RUG_DETECTION: false } as never,
+        eventSounds: {
+          BUY_SIGNAL: { mode: 'CUSTOM', chimeId: 'DRAGON', customAudioUrl: 'javascript:alert(1)' },
+          RISK_WARNING: { mode: 'NONE', chimeId: 'WIND' },
+        } as never,
       })
-    ).toEqual({
+    ).toMatchObject({
       position: 'BOTTOM_RIGHT',
       popupsEnabled: true,
+      maxVisible: 5,
+      displayDurationMs: 10_000,
+      autoDismissRelated: false,
       soundEnabled: false,
       soundVolume: 1,
       chimeId: 'DRAGON',
+      categories: {
+        ...DEFAULT_NOTIFICATION_PREFS.categories,
+        SCAM_RUG_DETECTION: false,
+      },
+      eventSounds: {
+        BUY_SIGNAL: { mode: 'BRIGG_DEFAULT', chimeId: 'DRAGON' },
+        RISK_WARNING: { mode: 'NONE', chimeId: 'WIND' },
+      },
     });
     expect(sanitizeNotificationPrefs({ chimeId: 'WIND' }).chimeId).toBe('WIND');
     expect(sanitizeNotificationPrefs({ chimeId: 'GUNSHOT' }).chimeId).toBe('GUNSHOT');
     expect(
       sanitizeNotificationPrefs({ chimeId: 'UNKNOWN_CHIME' as never }).chimeId
     ).toBe('PADRE_DOUBLE');
+
+    // Auto-dismiss related notifications for same token or category
+    const relatedOther: BuyNotificationItem = {
+      ...itemA,
+      id: 'buy_related',
+      category: 'TRADING_EVENTS',
+    };
+    const unrelated: BuyNotificationItem = {
+      ...itemA,
+      id: 'disc_other',
+      address: 'So11111111111111111111111111111111111111112',
+      symbol: 'SOL',
+      category: 'TOKEN_DISCOVERY',
+    };
+    const clearedRelated = dismissPopupNotificationById(
+      [itemA, relatedOther, unrelated],
+      'buy_1',
+      true
+    );
+    expect(getActivePopupNotifications(clearedRelated, start + 1_000).map((x) => x.id)).toEqual([
+      'disc_other',
+    ]);
+
     for (const chime of NOTIFICATION_CHIME_OPTIONS) {
       expect(() =>
         playPadreNotificationSound({ chimeId: chime.id, volume: 0.7, bypassThrottle: true })
       ).not.toThrow();
     }
+    expect(
+      playBriggEventSound({
+        prefs: sanitizeNotificationPrefs({ eventSounds: { RISK_WARNING: { mode: 'NONE', chimeId: 'WIND' } } as never }),
+        eventKey: 'RISK_WARNING',
+        bypassThrottle: true,
+      })
+    ).toBe(false);
 
     const notifUiSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/NotificationSettingsControls.tsx'),
@@ -745,6 +815,16 @@ describe('Brigg.AI V1 Core Verification Suite', () => {
     expect(notifUiSrc).toContain('Popup Position');
     expect(notifUiSrc).toContain('setRingtoneOpen(false)');
     expect(notifUiSrc).toContain('setPositionOpen(false)');
+    expect(notifUiSrc).toContain('BRIGG_NOTIFICATION_CATEGORIES');
+    expect(notifUiSrc).toContain('BRIGG_SOUND_EVENTS');
+
+    const settingsModalSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/SettingsObservabilityModal.tsx'),
+      'utf-8'
+    );
+    for (const tabId of ['DISPLAY', 'TRADING', 'AI_ML', 'ALERTS', 'DISCOVERY', 'DATA']) {
+      expect(settingsModalSrc).toContain(`'${tabId}'`);
+    }
   });
 
   it('scales Y-axis between Token Price and Market Cap and computes Measure Rule percentage move', () => {

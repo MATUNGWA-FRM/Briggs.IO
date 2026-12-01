@@ -139,6 +139,10 @@ export const AlertsDrawer: React.FC<AlertsDrawerProps> = ({
                       ? 'INTRABAR EST'
                       : 'MOCK';
 
+                  const titleText = n.title || `NEW BUY · ${n.symbol}`;
+                  const detailText =
+                    n.message || `+$${n.amount_usd.toLocaleString()} USD @ $${n.price_usd}`;
+
                   return (
                     <div
                       key={n.id}
@@ -155,7 +159,7 @@ export const AlertsDrawer: React.FC<AlertsDrawerProps> = ({
                             className="inline-flex items-center gap-1 font-mono font-bold text-[#00E599] hover:underline truncate"
                           >
                             <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                            <span>NEW BUY · {n.symbol}</span>
+                            <span className="truncate">{titleText}</span>
                           </button>
                           <div className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums shrink-0">
                             <span className="text-slate-300" title="Remaining in 2m notification bar">
@@ -172,14 +176,11 @@ export const AlertsDrawer: React.FC<AlertsDrawerProps> = ({
                             </button>
                           </div>
                         </div>
-                        <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                          <span className="text-slate-100 font-semibold">
-                            +${n.amount_usd.toLocaleString()} USD
-                          </span>
-                          <span className="text-slate-300">@ ${n.price_usd}</span>
+                        <div className="font-mono text-[11px] text-slate-200 leading-snug tabular-nums">
+                          {detailText}
                         </div>
                         <div className="flex items-center justify-between font-mono text-[10px] text-slate-400">
-                          <span>Maker {n.maker_short}</span>
+                          <span>{n.maker_short}</span>
                           <span>
                             {new Date(n.created_at_ms).toISOString().slice(11, 19)} UTC · {sourceLabel}
                           </span>

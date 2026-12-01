@@ -13,7 +13,7 @@ export type TutorialUiAction =
   | { type: 'SET_MODE'; mode: 'SHITCOIN' | 'MEMECOIN' }
   | { type: 'OPEN_TAB'; tabId: string }
   | { type: 'CLOSE_DRAWERS' }
-  | { type: 'OPEN_SETTINGS'; tab?: 'GENERAL' | 'SOCIAL_ENGINE' | 'INDICATOR' | 'ML' | 'MANUAL' | 'ADVANCED' }
+  | { type: 'OPEN_SETTINGS'; tab?: 'DISPLAY' | 'TRADING' | 'AI_ML' | 'ALERTS' | 'DISCOVERY' | 'DATA' }
   | { type: 'OPEN_ALERTS' }
   | { type: 'EXPAND_SCORE_ANALYSIS'; expanded: boolean }
   | { type: 'PREVIEW_LIVE_SIGNAL'; enabled: boolean }

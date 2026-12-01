@@ -1,7 +1,11 @@
 // Original Web Audio API synthesizer for Brigg's selectable terminal notification ringtones.
 // Short, crisp, distinct, non-fatiguing, and synchronized cleanly with visual notifications.
 
-import type { NotificationChimeId } from './notificationConfig';
+import type {
+  BriggSoundEventKey,
+  NotificationChimeId,
+  NotificationPrefs,
+} from './notificationConfig';
 
 let sharedAudioCtx: AudioContext | null = null;
 let lastChimeAtMs = 0;
@@ -131,6 +135,58 @@ export function playPadreNotificationSound(options: PadreSoundOptions = {}): boo
   } catch {
     return false;
   }
+}
+
+export function playBriggEventSound(params: {
+  prefs: NotificationPrefs;
+  eventKey: BriggSoundEventKey;
+  bypassThrottle?: boolean;
+}): boolean {
+  const { prefs, eventKey, bypassThrottle = false } = params;
+  if (!prefs.soundEnabled) return false;
+  const vol = Math.max(0, Math.min(1, prefs.soundVolume));
+  if (vol <= 0.01) return false;
+
+  const eventPref = prefs.eventSounds?.[eventKey];
+  if (eventPref?.mode === 'NONE') {
+    return false;
+  }
+
+  if (
+    eventPref?.mode === 'CUSTOM' &&
+    eventPref.customAudioUrl &&
+    eventPref.customAudioUrl.startsWith('data:audio/') &&
+    typeof Audio !== 'undefined'
+  ) {
+    const nowMs = Date.now();
+    if (!bypassThrottle && nowMs - lastChimeAtMs < 850) {
+      return false;
+    }
+    lastChimeAtMs = nowMs;
+    try {
+      const audio = new Audio(eventPref.customAudioUrl);
+      audio.volume = vol;
+      void audio.play().catch(() => {
+        playPadreNotificationSound({
+          volume: vol,
+          muted: false,
+          chimeId: eventPref.chimeId || prefs.chimeId,
+          bypassThrottle: true,
+        });
+      });
+      return true;
+    } catch {
+      // Fallback safely to built-in synthesized chime
+    }
+  }
+
+  const chimeId = eventPref?.chimeId || prefs.chimeId;
+  return playPadreNotificationSound({
+    volume: vol,
+    muted: false,
+    chimeId,
+    bypassThrottle,
+  });
 }
 
 function playTonePartial(

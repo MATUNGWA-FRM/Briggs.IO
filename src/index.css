@@ -470,3 +470,18 @@ html[data-brigg-custom-theme="true"] .bg-\[\#FF4D6A\] {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--border-strong);
 }
+
+/* Comfortable workspace information density option */
+[data-density="comfortable"] {
+  --density-pad-y: 0.375rem;
+  --density-gap: 0.625rem;
+}
+[data-density="comfortable"] table th,
+[data-density="comfortable"] table td {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+[data-density="comfortable"] .space-y-1 > :not(:last-child) {
+  margin-bottom: 0.35rem;
+}
+

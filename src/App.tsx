@@ -37,7 +37,10 @@ import { LiveSocialTracker } from './components/LiveSocialTracker';
 import { LiveTradesTape } from './components/LiveTradesTape';
 import { ModelUpdateCenter } from './components/ModelUpdateCenter';
 import { ScorePanel } from './components/ScorePanel';
-import { SettingsObservabilityModal } from './components/SettingsObservabilityModal';
+import {
+  SettingsObservabilityModal,
+  type SettingsTabId,
+} from './components/SettingsObservabilityModal';
 import { SocialNarrativePanel } from './components/SocialNarrativePanel';
 import { TokenScanner } from './components/TokenScanner';
 import { TopBar } from './components/TopBar';
@@ -52,13 +55,19 @@ import {
   saveLayout,
   WORKSPACE_TABS_META,
   type LayoutPresetId,
+  type ScannerDockSide,
+  type WorkspaceDensity,
   type WorkspaceLayoutState,
   type WorkspaceTabId,
 } from './shared/layoutConfig';
 import {
   loadSavedNotificationPrefs,
   saveNotificationPrefs,
+  type BriggNotificationCategory,
+  type BriggSoundEventKey,
+  type NotificationNavTarget,
   type NotificationPrefs,
+  type NotificationSeverity,
 } from './shared/notificationConfig';
 import {
   loadChartMarkerSettings,
@@ -128,7 +137,7 @@ import {
   type TutorialUiAction,
   type TutorialUserPrefs,
 } from './shared/tutorialCatalog';
-import { playPadreNotificationSound } from './shared/tutorialAudio';
+import { playBriggEventSound, playPadreNotificationSound } from './shared/tutorialAudio';
 import {
   cancelTutorialSpeech,
   getAvailableTutorialVoices,
@@ -303,6 +312,8 @@ export default function App() {
   const [lastGlossaryAddedCount, setLastGlossaryAddedCount] = useState<number>(0);
   const [toastNowMs, setToastNowMs] = useState<number>(() => Date.now());
   const lastBuyToastMsRef = useRef<number>(0);
+  const lastSignalNoticeRef = useRef<{ addr: string; signal: string }>({ addr: '', signal: '' });
+  const notificationPrefsRef = useRef<NotificationPrefs>(notificationPrefs);
 
   // Real-UI Video Tutorial System State (scripts lazy-loaded on demand)
   const [tutorialLibraryOpen, setTutorialLibraryOpen] = useState(false);
@@ -314,9 +325,8 @@ export default function App() {
     loadTutorialProgress()
   );
   const [availableVoices, setAvailableVoices] = useState<VoiceOption[]>([]);
-  const [tutorialRequestedSettingsTab, setTutorialRequestedSettingsTab] = useState<
-    'GENERAL' | 'SOCIAL_ENGINE' | 'INDICATOR' | 'ML' | 'MANUAL' | 'ADVANCED' | null
-  >(null);
+  const [tutorialRequestedSettingsTab, setTutorialRequestedSettingsTab] =
+    useState<SettingsTabId | null>(null);
   const [tutorialScoreExpand, setTutorialScoreExpand] = useState<boolean | null>(null);
   const tutorialSnapshotRef = useRef<{
     activeView: 'TERMINAL' | 'MODEL_CENTER';
@@ -357,8 +367,48 @@ export default function App() {
   }, [watchlist]);
 
   useEffect(() => {
+    notificationPrefsRef.current = notificationPrefs;
     saveNotificationPrefs(notificationPrefs);
   }, [notificationPrefs]);
+
+  const emitBriggNotification = useCallback(
+    (input: {
+      id: string;
+      address: string;
+      symbol: string;
+      price_usd: number;
+      amount_usd: number;
+      maker_short: string;
+      source: LiveTradeEvent['source'];
+      category: BriggNotificationCategory;
+      event_key: BriggSoundEventKey;
+      severity: NotificationSeverity;
+      title: string;
+      message: string;
+      nav_target?: NotificationNavTarget;
+      action_label?: string;
+    }) => {
+      const prefs = notificationPrefsRef.current;
+      const categoryEnabled = prefs.categories?.[input.category] ?? true;
+      const now = Date.now();
+      setToastNowMs(now);
+      const showPopup = prefs.popupsEnabled && categoryEnabled;
+      const nextNotice: BuyNotificationItem = {
+        ...input,
+        created_at_ms: now,
+        popup_expires_at_ms: now + (prefs.displayDurationMs || BUY_POPUP_TTL_MS),
+        expires_at_ms: now + BUY_NOTIFICATION_TTL_MS,
+        popup_dismissed: !showPopup,
+      };
+      setBuyNotifications((prev) =>
+        [nextNotice, ...pruneExpiredBuyNotifications(prev, now)].slice(0, 24)
+      );
+      if (showPopup && prefs.soundEnabled) {
+        playBriggEventSound({ prefs, eventKey: input.event_key });
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     saveLiveSignalSettings(liveSignalSettings);
@@ -462,7 +512,9 @@ export default function App() {
       const ds = dragStateRef.current;
       if (!ds) return;
       if (ds.axis === 'left') {
-        const nextW = clampNumber(ds.startVal + (e.clientX - ds.startX), 230, 460, 308);
+        const delta = e.clientX - ds.startX;
+        const signedDelta = layout.scannerSide === 'RIGHT' ? -delta : delta;
+        const nextW = clampNumber(ds.startVal + signedDelta, 230, 460, 308);
         setLayout((prev) => ({ ...prev, presetId: 'CUSTOM', leftWidth: nextW }));
       } else if (ds.axis === 'right') {
         const nextW = clampNumber(ds.startVal - (e.clientX - ds.startX), 250, 480, 332);
@@ -557,6 +609,14 @@ export default function App() {
     });
   };
 
+  const handleChangeDensity = (density: WorkspaceDensity) => {
+    setLayout((prev) => ({ ...prev, presetId: 'CUSTOM', density }));
+  };
+
+  const handleChangeScannerSide = (scannerSide: ScannerDockSide) => {
+    setLayout((prev) => ({ ...prev, presetId: 'CUSTOM', scannerSide }));
+  };
+
   const handleResetLayout = () => {
     setLayout(resetSavedLayout());
   };
@@ -612,13 +672,36 @@ export default function App() {
           const incoming = data.tokens as ScannerTokenSummary[];
           if (seenAddressesRef.current.size > 0) {
             const newlyDiscovered = new Set<string>();
+            let firstNewToken: ScannerTokenSummary | null = null;
             for (const tok of incoming) {
               if (!seenAddressesRef.current.has(tok.address)) {
                 newlyDiscovered.add(tok.address);
+                if (!firstNewToken) firstNewToken = tok;
               }
             }
             if (newlyDiscovered.size > 0) {
               setNewAddresses(newlyDiscovered);
+              if (firstNewToken) {
+                emitBriggNotification({
+                  id: `disc_${firstNewToken.address}_${Date.now()}`,
+                  address: firstNewToken.address,
+                  symbol: firstNewToken.symbol,
+                  price_usd: firstNewToken.price_usd,
+                  amount_usd: firstNewToken.liquidity_usd,
+                  maker_short: 'Brigg Discovery',
+                  source: 'LIVE_DEXSCREENER',
+                  category: 'TOKEN_DISCOVERY',
+                  event_key: 'NEW_TOKEN_DISCOVERED',
+                  severity: 'INFO',
+                  title: `DISCOVERED · ${firstNewToken.symbol}`,
+                  message:
+                    newlyDiscovered.size > 1
+                      ? `${newlyDiscovered.size} new quality candidates passed filters (Opp ${firstNewToken.opportunity_score})`
+                      : `Opp ${firstNewToken.opportunity_score} · Liq ${formatCompactUsd(firstNewToken.liquidity_usd)}`,
+                  nav_target: 'TOKEN',
+                  action_label: 'Analyze',
+                });
+              }
             }
           }
           for (const tok of incoming) {
@@ -654,7 +737,7 @@ export default function App() {
         }
       }
     },
-    [mode, horizon, preset, sortBy, discoveryView, autoRefreshSec, scannerConfig]
+    [mode, horizon, preset, sortBy, discoveryView, autoRefreshSec, scannerConfig, emitBriggNotification]
   );
 
   const loadSocialFeed = useCallback(async (targetAddress = selectedAddress) => {
@@ -842,6 +925,47 @@ export default function App() {
             timestamp_ms: tick.timestamp_ms,
           });
           setLiveSignal(nextSignal);
+
+          // Notify on meaningful ML / Risk signal state transitions for active pair
+          const sigSnap = lastSignalNoticeRef.current;
+          if (sigSnap.addr === tick.address && sigSnap.signal !== nextSignal.signal) {
+            if (nextSignal.signal === 'BUY') {
+              emitBriggNotification({
+                id: `ml_buy_${tick.address}_${tick.timestamp_ms}`,
+                address: tick.address,
+                symbol: tick.symbol,
+                price_usd: tick.price_usd,
+                amount_usd: tick.liquidity_usd,
+                maker_short: `Conf ${nextSignal.confidence_pct}%`,
+                source: 'LIVE_DEXSCREENER',
+                category: 'ML_AI_SIGNALS',
+                event_key: 'STRONG_ML_SIGNAL',
+                severity: 'OPPORTUNITY',
+                title: `AI BUY SIGNAL · ${tick.symbol}`,
+                message: `ML confidence ${nextSignal.confidence_pct}% · Pre-Dump ${nextSignal.pre_dump.risk_pct}%`,
+                nav_target: 'ML_CENTER',
+                action_label: 'ML View',
+              });
+            } else if (nextSignal.signal === 'DUMP RISK' || nextSignal.signal === 'SELL') {
+              emitBriggNotification({
+                id: `risk_sig_${tick.address}_${tick.timestamp_ms}`,
+                address: tick.address,
+                symbol: tick.symbol,
+                price_usd: tick.price_usd,
+                amount_usd: tick.liquidity_usd,
+                maker_short: `Dump ${nextSignal.pre_dump.risk_pct}%`,
+                source: 'LIVE_DEXSCREENER',
+                category: nextSignal.pre_dump.risk_pct >= 75 ? 'SCAM_RUG_DETECTION' : 'RISK_WARNINGS',
+                event_key: nextSignal.pre_dump.risk_pct >= 75 ? 'SCAM_RUG_WARNING' : 'RISK_WARNING',
+                severity: nextSignal.pre_dump.risk_pct >= 75 ? 'CRITICAL' : 'WARNING',
+                title: `${nextSignal.signal} · ${tick.symbol}`,
+                message: `Pre-Dump risk ${nextSignal.pre_dump.risk_pct}% (${nextSignal.pre_dump.level})`,
+                nav_target: 'TOKEN',
+                action_label: 'Review Risk',
+              });
+            }
+          }
+          lastSignalNoticeRef.current = { addr: tick.address, signal: nextSignal.signal };
         }
 
         if (tick.trade) {
@@ -850,8 +974,7 @@ export default function App() {
             const now = Date.now();
             if (now - lastBuyToastMsRef.current >= 3000) {
               lastBuyToastMsRef.current = now;
-              setToastNowMs(now);
-              const nextNotice: BuyNotificationItem = {
+              emitBriggNotification({
                 id: `buy_toast_${tick.trade.id}`,
                 address: tick.address,
                 symbol: tick.symbol,
@@ -859,21 +982,14 @@ export default function App() {
                 amount_usd: tick.trade.amount_usd,
                 maker_short: tick.trade.maker_short,
                 source: tick.trade.source,
-                created_at_ms: now,
-                popup_expires_at_ms: now + BUY_POPUP_TTL_MS,
-                expires_at_ms: now + BUY_NOTIFICATION_TTL_MS,
-                popup_dismissed: !notificationPrefs.popupsEnabled,
-              };
-              setBuyNotifications((prev) =>
-                [nextNotice, ...pruneExpiredBuyNotifications(prev, now)].slice(0, 20)
-              );
-              if (notificationPrefs.popupsEnabled && notificationPrefs.soundEnabled) {
-                playPadreNotificationSound({
-                  volume: notificationPrefs.soundVolume,
-                  muted: false,
-                  chimeId: notificationPrefs.chimeId,
-                });
-              }
+                category: 'TRADING_EVENTS',
+                event_key: 'BUY_SIGNAL',
+                severity: 'OPPORTUNITY',
+                title: `NEW BUY · ${tick.symbol}`,
+                message: `+$${tick.trade.amount_usd.toLocaleString()} USD @ $${tick.trade.price_usd} · ${tick.trade.maker_short}`,
+                nav_target: 'TOKEN',
+                action_label: 'Inspect',
+              });
             }
           }
         }
@@ -897,11 +1013,8 @@ export default function App() {
     streaming,
     activeView,
     socialStreaming,
-    notificationPrefs.popupsEnabled,
-    notificationPrefs.soundEnabled,
-    notificationPrefs.soundVolume,
-    notificationPrefs.chimeId,
     signalThresholds,
+    emitBriggNotification,
   ]);
 
   const handleTokenSearch = (queryOrAddress: string) => {
@@ -1148,6 +1261,7 @@ export default function App() {
 
   return (
     <div
+      data-density={layout.density.toLowerCase()}
       style={{
         paddingTop: 'env(safe-area-inset-top, 0px)',
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -1178,8 +1292,8 @@ export default function App() {
         <ModelUpdateCenter />
       ) : (
         <main className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-          {/* Left: Resizable & Collapsible Padre Trenches / Market Scanner */}
-          {layout.showScanner && (
+          {/* Left Scanner Column (when docked on LEFT) */}
+          {layout.showScanner && layout.scannerSide !== 'RIGHT' && (
             <>
               <TokenScanner
                 mode={mode}
@@ -1721,6 +1835,47 @@ export default function App() {
               />
             </>
           )}
+
+          {/* Right Scanner Column (when docked on RIGHT) */}
+          {layout.showScanner && layout.scannerSide === 'RIGHT' && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize scanner column"
+                onPointerDown={(e) => startResize('left', e)}
+                className={`hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center border-l border-[#1E2330] transition-colors ${
+                  resizingAxis === 'left' ? 'bg-[#7C5CFF]/60' : 'bg-[#090B10] hover:bg-[#7C5CFF]/40'
+                }`}
+                title="Drag to resize scanner width"
+              >
+                <span className="w-0.5 h-8 rounded-full bg-slate-700" />
+              </div>
+              <TokenScanner
+                mode={mode}
+                tokens={scannerTokens}
+                selectedAddress={selectedAddress}
+                onSelectToken={(addr) => setSelectedAddress(addr)}
+                preset={preset}
+                onPresetChange={setPreset}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                discoveryView={discoveryView}
+                onDiscoveryViewChange={setDiscoveryView}
+                loading={scannerLoading}
+                onRefresh={() => loadScanner(undefined, true)}
+                autoRefreshSec={autoRefreshSec}
+                onAutoRefreshChange={setAutoRefreshSec}
+                countdownSec={countdownSec}
+                newAddresses={newAddresses}
+                removedTokens={removedTokens}
+                regime={regime}
+                funnel={scannerFunnel}
+                widthPx={layout.leftWidth}
+                onCollapse={() => handleTogglePanel('showScanner')}
+              />
+            </>
+          )}
         </main>
       )}
 
@@ -1734,7 +1889,9 @@ export default function App() {
         notificationPrefs={notificationPrefs}
         onChangeNotificationPrefs={setNotificationPrefs}
         onDeleteBuyNotification={(id) =>
-          setBuyNotifications((prev) => removeBuyNotificationById(prev, id))
+          setBuyNotifications((prev) =>
+            removeBuyNotificationById(prev, id, notificationPrefs.autoDismissRelated)
+          )
         }
         onClearAllBuyNotifications={() => setBuyNotifications([])}
         onSelectToken={(addr) => {
@@ -1762,6 +1919,8 @@ export default function App() {
         onApplyPreset={handleApplyPreset}
         onTogglePanel={handleTogglePanel}
         onToggleTab={handleToggleTab}
+        onChangeDensity={handleChangeDensity}
+        onChangeScannerSide={handleChangeScannerSide}
         onResetLayout={handleResetLayout}
         appearance={appearance}
         onChangeAppearance={setAppearance}
@@ -1783,14 +1942,23 @@ export default function App() {
         onChangeNotificationPrefs={setNotificationPrefs}
         activeBuyBarCount={buyNotifications.length}
         onClearAllBuyNotifications={() => setBuyNotifications([])}
+        onOpenAlertsDrawer={() => setAlertsOpen(true)}
         liveSignalSettings={liveSignalSettings}
         onChangeLiveSignalSettings={setLiveSignalSettings}
         signalThresholds={signalThresholds}
         onChangeSignalThresholds={setSignalThresholds}
         indicatorStates={indicatorStates}
         onChangeIndicatorStates={setIndicatorStates}
+        aiOverlaySettings={aiOverlaySettings}
+        onChangeAiOverlaySettings={setAiOverlaySettings}
         scannerConfig={scannerConfig}
         onChangeScannerConfig={setScannerConfig}
+        activePreset={preset}
+        onChangeActivePreset={setPreset}
+        horizon={horizon}
+        onChangeHorizon={setHorizon}
+        autoRefreshSec={autoRefreshSec}
+        onChangeAutoRefreshSec={setAutoRefreshSec}
         scannerFunnel={scannerFunnel}
         diagnosticSignal={liveSignal ?? analysis?.score_panel.live_signal}
         activeSymbol={analysis?.forensics.symbol}
@@ -1856,17 +2024,36 @@ export default function App() {
         nowMs={toastNowMs}
         enabled={notificationPrefs.popupsEnabled}
         position={notificationPrefs.position}
+        maxVisible={notificationPrefs.maxVisible}
+        displayDurationMs={notificationPrefs.displayDurationMs}
         onDismissPopup={(id) =>
-          setBuyNotifications((prev) => dismissPopupNotificationById(prev, id))
+          setBuyNotifications((prev) =>
+            dismissPopupNotificationById(prev, id, notificationPrefs.autoDismissRelated)
+          )
         }
         onHideAllPopups={() =>
           setNotificationPrefs((prev) => ({ ...prev, popupsEnabled: false }))
         }
-        onDelete={(id) => setBuyNotifications((prev) => removeBuyNotificationById(prev, id))}
+        onDelete={(id) =>
+          setBuyNotifications((prev) =>
+            removeBuyNotificationById(prev, id, notificationPrefs.autoDismissRelated)
+          )
+        }
         onOpenNotificationBar={() => setAlertsOpen(true)}
         onSelectToken={(addr) => {
           setSelectedAddress(addr);
           setActiveView('TERMINAL');
+        }}
+        onNavigate={(target, addr) => {
+          if (target === 'ML_CENTER') {
+            setSelectedAddress(addr);
+            setActiveView('MODEL_CENTER');
+          } else if (target === 'ALERTS') {
+            setAlertsOpen(true);
+          } else {
+            setSelectedAddress(addr);
+            setActiveView('TERMINAL');
+          }
         }}
       />
       {activeView === 'TERMINAL' && analysis && (
